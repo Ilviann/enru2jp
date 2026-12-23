@@ -30,7 +30,7 @@ import { addPack, imported, type State } from './store'
 
 export type Save = (change: (s: State) => State) => Promise<boolean>
 
-function download(name: string, data: string, type: string) {
+export function download(name: string, data: string, type: string) {
   const link = document.createElement('a')
   link.download = name
   link.href = URL.createObjectURL(new Blob([data], { type }))
@@ -82,7 +82,7 @@ function Picker({ onRead, children }: { onRead: (value: unknown) => void; childr
     </div>
   )
 }
-function Intro({ title, children }: { title: string; children: string }) {
+export function Intro({ title, children }: { title: string; children: string }) {
   return (
     <header className="intro">
       <h1>{title}</h1>
@@ -164,7 +164,7 @@ function SummaryList({ rows }: { rows: Summary[] }) {
     </div>
   )
 }
-export function Progress({ state }: { state: State }) {
+export function Progress({ state, sync }: { state: State; sync: React.ReactNode }) {
   const [tab, setTab] = useState('Items')
   const rows =
     tab === 'Items'
@@ -177,6 +177,7 @@ export function Progress({ state }: { state: State }) {
   return (
     <main className="panel">
       <Intro title="Your progress">See how often you answer independently, by skill and topic.</Intro>
+      {sync}
       <Overview profile={state.profile} />
       <div className="rowHead">
         <h2>Practice details</h2>
@@ -224,12 +225,14 @@ const matches = (item: Pick<Item, 'jp' | 'kana' | 'en'>, q: string) =>
 
 export function Library({
   state,
+  sync,
   items,
   practice,
   save,
   busy,
 }: {
   state: State
+  sync: React.ReactNode
   items: Item[]
   practice: (item: Item) => void
   save: Save
@@ -278,6 +281,7 @@ export function Library({
           <FolderInput /> Import pack
         </Picker>
       </div>
+      {sync}
       {pack && (
         <section className="notice">
           <h3>
@@ -288,7 +292,7 @@ export function Library({
             {state.packs.some((p) => p.id === pack.id)
               ? 'This updates the existing pack.'
               : 'Items with the same spelling and reading replace matching content.'}{' '}
-            Your progress stays on this device.
+            Installing a pack leaves your progress unchanged.
           </p>
           <div className="actions">
             <button
@@ -411,7 +415,7 @@ export function DataPanel({ state, save, busy }: { state: State; save: Save; bus
   return (
     <main className="panel narrow">
       <Intro title="Your data">
-        Progress stays in this browser. Export a copy before switching devices or clearing site data.
+        Your browser saves progress locally. Export a backup before clearing site data.
       </Intro>
       <section className="sheet data">
         <h2>Transfer progress</h2>

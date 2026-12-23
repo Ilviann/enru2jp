@@ -6,6 +6,7 @@ import {
   ChartNoAxesColumn,
   LibraryBig,
   Database,
+  Settings,
   Volume2,
   VolumeX,
   Headphones,
@@ -19,6 +20,7 @@ import { choose, modes, identity, type Activity, type Skill, type Mode } from '.
 import { placement, library } from './content'
 import { practiced, storage, type State } from './store'
 import { DataPanel, Library, Overview, Progress, type Save } from './Panels'
+import { Options, SyncControl } from './SyncControls'
 import { Study } from './Study'
 import { useVoice } from './audio'
 import { version } from '../package.json'
@@ -27,7 +29,13 @@ import '@fontsource-variable/lora'
 import './style.css'
 
 const db = storage(import.meta.env.BASE_URL)
-const pages = { Study: House, Progress: ChartNoAxesColumn, Library: LibraryBig, Data: Database }
+const pages = {
+  Study: House,
+  Progress: ChartNoAxesColumn,
+  Library: LibraryBig,
+  Data: Database,
+  Options: Settings,
+}
 type Page = keyof typeof pages
 const choices = [
   { icon: Volume2, info: 'All exercises' },
@@ -185,6 +193,10 @@ function App() {
     else recommend()
   }
   const selectMode = (mode: Mode) => save((s) => ({ ...s, mode }))
+  const sync = (kind: 'progress' | 'packs') =>
+    state.drive && (
+      <SyncControl kind={kind} state={state} settings={state.drive} save={save} read={db.read} />
+    )
   const title = ready
     ? 'Ready to study'
     : started
@@ -215,10 +227,11 @@ function App() {
             exit={() => navigate('Study')}
           />
         ) : page === 'Progress' ? (
-          <Progress state={state} />
+          <Progress state={state} sync={sync('progress')} />
         ) : page === 'Library' ? (
           <Library
             state={state}
+            sync={sync('packs')}
             save={save}
             busy={saving}
             items={items}
@@ -226,6 +239,8 @@ function App() {
           />
         ) : page === 'Data' ? (
           <DataPanel state={state} save={save} busy={saving} />
+        ) : page === 'Options' ? (
+          <Options settings={state.drive} save={save} />
         ) : (
           <main className="home">
             <section className="hero">

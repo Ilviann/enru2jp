@@ -11,6 +11,7 @@ import {
   modes,
 } from './model'
 import { starter, placement } from './content'
+import type { DriveSettings } from './drive'
 
 export type State = {
   profile: Profile
@@ -18,6 +19,7 @@ export type State = {
   mode: Mode
   placementStep: number
   revision: number
+  drive?: DriveSettings
 }
 export const initial = (): State => ({
   profile: new Map(),
