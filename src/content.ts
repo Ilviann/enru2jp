@@ -1,5 +1,5 @@
 import { toKatakana } from 'wanakana'
-import { identity, packSchema, type Item, type Pack } from './model'
+import { identity, packSchema, type Item, type LibraryItem, type Pack } from './model'
 
 const topics: Record<string, [string, string]> = {
   land: ['Nature', 'Landscapes'],
@@ -739,8 +739,16 @@ export const placement = ['き', 'シ', '木', '駅', '音楽', '水をくださ
 
 export function library(packs: Pack[]) {
   const sources = new Map([starter, ...packs].map((p) => [p.id, p]))
-  const items = new Map<string, Item>()
-  for (const pack of sources.values()) for (const item of pack.items) items.set(identity(item), item)
+  const items = new Map<string, LibraryItem>()
+  for (const pack of sources.values()) {
+    for (const item of pack.items) {
+      const key = identity(item)
+      // Replacement entries follow their new pack's order, even when they
+      // previously appeared near the beginning of the starter pack.
+      items.delete(key)
+      items.set(key, { ...item, sourcePack: pack.id })
+    }
+  }
   return [...items.values()]
 }
 export function shuffled<T>(arr: T[]) {

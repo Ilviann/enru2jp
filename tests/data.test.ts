@@ -132,6 +132,66 @@ test('pack validation, update and independent progress', () => {
   assert.equal(library(changed.packs).find((i) => i.jp === '駅')!.note, 'Updated example')
   assert.deepEqual(changed.profile, reading)
 })
+test('ordinary study introduces each pack before finishing the starter, across reloads and modes', () => {
+  const pack = (id: string, words: string[]) =>
+    packSchema.parse({
+      ...starter,
+      id,
+      items: words.map((jp) => ({ ...station, jp, kana: jp })),
+    })
+  const packs = [pack('directions', ['ここ', 'そこ']), pack('objects', ['これ', 'それ'])]
+  for (const mode of modes) {
+    let profile: Profile = new Map()
+    for (const entry of placement) profile = record(profile, entry, 'Reading', 'independent', first)
+    const introduced: string[] = []
+    for (let n = 1; n <= 24; n++) {
+      // Rebuild from a portable export between activities, with no recent session history.
+      profile = parseData(exportData(profile))
+      const now = new Date(first.getTime() + n * 1000)
+      const activity = choose(library(packs), profile, mode, true, [], now.getTime())
+      if (!profile.has(identity(activity.item))) introduced.push(activity.item.jp)
+      assert.ok(allowed(mode, true, activity.skill))
+      profile = record(profile, activity.item, activity.skill, 'independent', now)
+      if (introduced.length === 5) break
+    }
+    assert.deepEqual(introduced, ['ここ', 'これ', '山', 'そこ', 'それ'])
+    assert.doesNotMatch(JSON.stringify(exportData(profile)), /sourcePack|directions|objects|foundations/)
+    assert.ok(!profile.has(identity(item('あ'))))
+  }
+})
+
+test('recent skips, pack updates and repeated entries preserve one shared learning record', () => {
+  const newItem = { ...station, jp: 'ねこ', kana: 'ねこ', en: 'Cat' }
+  const pack = packSchema.parse({
+    ...starter,
+    id: 'travel',
+    items: [newItem, { ...station, note: 'New' }],
+  })
+  const items = library([pack])
+  assert.equal(items.length, starter.items.length + 1)
+  assert.equal(choose(items, new Map(), 'Silent', false, [identity(item('山'))]).item.jp, 'ねこ')
+  const weak = record(new Map(), station, 'Reading', 'missed', second)
+  const again = choose(items, weak, 'Silent', false, [], second.getTime() + 600000)
+  assert.equal(again.item.note, 'New')
+  assert.equal(again.skill, 'Reading')
+  assert.equal(again.teach, true)
+  assert.equal(weak.get(identity(again.item))?.skills.Reading?.attempts, 1)
+  assert.notEqual(station.note, 'New')
+})
+
+test('an imported skill due for review beats a stronger starter skill', () => {
+  const cat = { ...station, jp: 'ねこ', kana: 'ねこ', en: 'Cat' }
+  const items = library([{ ...starter, id: 'animals', items: [cat] }])
+  let profile: Profile = new Map()
+  for (const entry of [station, cat]) profile = record(profile, entry, 'Reading', 'independent', first)
+  profile = record(profile, station, 'Recall', 'independent', first)
+  profile = record(profile, cat, 'Recall', 'missed', first)
+  const review = choose(items, profile, 'Silent', false, [], second.getTime())
+  assert.equal(review.item.jp, cat.jp)
+  assert.equal(review.skill, 'Recall')
+  assert.equal(review.teach, undefined)
+})
+
 test('IndexedDB saves assessment atomically and detects concurrent edits', async () => {
   const db = storage('test')
   const a = await db.read()

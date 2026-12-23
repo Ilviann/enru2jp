@@ -34,6 +34,8 @@ const itemSchema = z
       ctx.addIssue({ code: 'custom', message: 'Answer choices must be distinct.' })
   })
 export type Item = z.infer<typeof itemSchema>
+// Only the assembled library needs provenance. Progress and pack files stay portable.
+export type LibraryItem = Item & { sourcePack?: string }
 export const identity = (item: Pick<Item, 'kind' | 'jp' | 'kana'>) =>
   JSON.stringify([item.kind, item.jp.normalize(), item.kana.normalize()])
 
@@ -232,7 +234,7 @@ export function accepts(item: Item, answer: string) {
   )
 }
 
-export type Activity = { item: Item; skill: Skill; teach?: boolean }
+export type Activity = { item: LibraryItem; skill: Skill; teach?: boolean }
 export function allowed(mode: Mode, voice: boolean, skill: Skill) {
   if (skill === 'Speaking') return mode === 'Normal'
   if (skill === 'Listening') return mode !== 'Silent' && voice
@@ -257,7 +259,7 @@ export function due(stat: Stat, now: number) {
 // Rank new material, weak skills and spaced reviews separately. Recently shown
 // concepts are held back briefly, even when their other skills remain untested.
 export function choose(
-  items: Item[],
+  items: LibraryItem[],
   p: Profile,
   mode: Mode,
   voice: boolean,
@@ -267,7 +269,9 @@ export function choose(
   const records = personal(p)
   const usage = skills.map((skill) => totals(records, skill).attempts)
   const turn = usage.reduce((a, b) => a + b, 0)
-  const lanes: Activity[][] = [[], [], []]
+  const packs = new Map<string, { next?: LibraryItem; lastReading: number; seen: number }>()
+  const untested: Activity[] = []
+  const reviews: Activity[] = []
   const fallback: Activity[] = []
   const relearn: Activity[] = []
   const loads = usage.map((n, i) => n * (i >= 3 ? 1.7 : 1))
@@ -279,11 +283,22 @@ export function choose(
   for (const item of items) {
     const key = identity(item)
     const summary = p.get(key)
+    const source = item.sourcePack ?? ''
+    let pack = packs.get(source)
+    if (!pack) {
+      pack = { lastReading: 0, seen: 0 }
+      packs.set(source, pack)
+    }
     if (!summary) {
-      if (!recent.includes(key)) lanes[0].push({ item, skill: 'Reading', teach: true })
+      // Respect each author's sequence. Skipping a new item gives other packs a
+      // chance without recording any practice or changing proficiency.
+      if (recent.includes(key)) pack.lastReading = now
+      else pack.next ??= item
       continue
     }
     const reading = summary.skills.Reading
+    pack.seen++
+    if (reading) pack.lastReading = Math.max(pack.lastReading, Date.parse(reading.lastPracticed))
     if (reading && reading.score < 0.4 && !recent.includes(key)) {
       if (reading.attempts === 1 || due(reading, now))
         relearn.push({ item, skill: 'Reading', teach: true })
@@ -295,8 +310,8 @@ export function choose(
       const a = { item, skill }
       fallback.push(a)
       if (recent.includes(key)) continue
-      if (!stat) lanes[1].push(a)
-      else if (due(stat, now)) lanes[2].push(a)
+      if (!stat) untested.push(a)
+      else if (due(stat, now)) reviews.push(a)
     }
   }
   const prioritize = (a: Activity, b: Activity) => {
@@ -312,10 +327,15 @@ export function choose(
   }
   const best = (list: Activity[]) =>
     list.reduce<Activity | undefined>((acc, a) => (!acc || prioritize(a, acc) < 0 ? a : acc), undefined)
-  const fresh = lanes[0][0]
-  const review = best(relearn) ?? best(lanes[2])
-  const extend = best(lanes[1])
-  if (turn % 3 === 0 && fresh && !relearn.length) return fresh
+  // Reconstruct rotation from reading progress across sessions, even after an
+  // import. A long pack cannot block an unstarted one. Reviews compete globally.
+  const next = [...packs.values()]
+    .filter((pack) => pack.next)
+    .sort((a, b) => a.lastReading - b.lastReading || a.seen - b.seen)[0]?.next
+  const fresh: Activity | undefined = next && { item: next, skill: 'Reading', teach: true }
+  const review = best(relearn) ?? best(reviews)
+  const extend = best(untested)
+  if (turn % 3 === 0 && fresh) return fresh
   if (relearn.length && turn % 3 !== 2) return review!
   if (turn % 3 === 1 && review) return review
   return (

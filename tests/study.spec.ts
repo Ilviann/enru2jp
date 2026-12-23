@@ -88,6 +88,58 @@ test('progress, report and pack files', async ({ page }, info) => {
   await expect(page.getByText('本', { exact: true })).toBeVisible()
 })
 
+test('Start practice introduces imported material offline while the starter is unfinished', async ({
+  page,
+  context,
+}) => {
+  await go(page)
+  await page.getByRole('button', { name: /Silent/ }).click()
+  await click(page, 'Skip assessment')
+  await click(page, 'Start practice')
+  await click(page, 'Try it')
+  await click(page, 'Mountain')
+  await click(page, 'Practice again')
+  await page.getByLabel('Your answer').fill('yama')
+  await click(page, 'Check answer')
+  await click(page, 'Finish')
+  await click(page, 'Library')
+  const pack = {
+    format: 'japanese-pack/1',
+    id: 'outside',
+    title: 'At the shop',
+    version: 1,
+    items: [
+      {
+        kind: 'word',
+        jp: 'これ',
+        kana: 'これ',
+        en: 'This one',
+        domain: 'Everyday life',
+        theme: 'Objects',
+        note: 'Point to something near you.',
+        example: 'これはパンです。',
+        translation: 'This is bread.',
+      },
+    ],
+  }
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'outside.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(pack)),
+  })
+  await click(page, 'Install pack')
+  await expect(page.getByText('At the shop installed.')).toBeVisible()
+  await context.setOffline(true)
+  await page.reload()
+  await click(page, 'Start practice')
+  await expect(page.getByText('これ', { exact: true })).toBeVisible()
+  await click(page, 'Try it')
+  await click(page, 'This one')
+  await click(page, 'Finish')
+  await click(page, 'Start practice')
+  await expect(page.getByText('あ', { exact: true })).toBeVisible()
+})
+
 test('hint, self-rating, dictation and Japanese playback', async ({ page }) => {
   // Headless Edge has no Japanese voice. Stub only the device speech API.
   await page.addInitScript(() => {
