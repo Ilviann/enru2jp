@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useState, type ChangeEvent } from 'react'
 import {
   ArrowRight,
   ChevronDown,
@@ -241,11 +241,29 @@ export function Library({
   const [limit, setLimit] = useState(40)
   const [message, setMessage] = useState('')
   const filtered = items.filter((i) => (!topic || i.domain === topic) && matches(i, q))
+  useEffect(() => {
+    // A long-running offline tab may predate the format of a newly downloaded pack.
+    if (import.meta.env.PROD && navigator.onLine && navigator.serviceWorker?.controller)
+      navigator.serviceWorker
+        .getRegistration()
+        .then((r) => r?.update())
+        .catch(() => {
+          // Local imports still work without a connection to the server.
+        })
+  }, [])
   function read(file: unknown) {
     setMessage('')
     setPack(undefined)
     const result = packSchema.safeParse(file)
-    if (!result.success) throw Error('Invalid learning pack. Check the format and the entries in items.')
+    if (!result.success) {
+      const issue = result.error.issues[0]
+      const path = issue.path.map((part) => (typeof part === 'number' ? part + 1 : part)).join(' → ')
+      const detail =
+        issue.code === 'unrecognized_keys'
+          ? `Unsupported field “${issue.keys[0]}”. Check for a tutor update or correct the field name.`
+          : issue.message
+      throw Error(`Invalid learning pack. ${path ? path + '. ' : ''}${detail}`)
+    }
     addPack(state, result.data)
     setPack(result.data)
   }

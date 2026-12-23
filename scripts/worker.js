@@ -9,7 +9,9 @@ self.addEventListener('install', (event) => {
         cache.addAll(
           files.map((file) => new Request(new URL(file, self.registration.scope), { cache: 'reload' })),
         ),
-      ),
+      )
+      // Serve the complete update on the next reload, even with other tutor tabs open.
+      .then(() => self.skipWaiting()),
   )
 })
 

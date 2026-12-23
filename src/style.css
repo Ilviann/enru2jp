@@ -172,11 +172,30 @@ nav button[aria-current]:after {
   font-size: 13px;
   font-weight: 500;
   display: flex;
-  gap: 7px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0 10px;
   align-items: center;
+}
+.connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.version {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
 }
 .status svg {
   width: 18px;
+}
+.status button {
+  min-height: 44px;
+  color: var(--red);
+  font-weight: 650;
+  gap: 5px;
 }
 .body {
   padding: 42px 0 70px;
@@ -608,6 +627,7 @@ details[open] summary svg {
 .error,
 .saveError {
   color: #912f24;
+  overflow-wrap: anywhere;
 }
 .saveError,
 .loading {
@@ -634,6 +654,7 @@ pre {
 }
 .sessionTop {
   display: grid;
+  min-height: 40px;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 12px;
@@ -758,14 +779,34 @@ rt {
   font-size: 16px;
   line-height: 1.7;
 }
-.example {
+.examples {
   background: #f4f3ed;
-  padding: 18px;
+  padding: 2px 16px;
   border-radius: 12px;
   margin: 22px 0;
 }
-.example div {
+.example {
+  padding: 13px 0;
+}
+.example + .example {
+  border-top: 1px solid var(--line);
+}
+.example small {
+  font-size: 13px;
+  font-weight: 650;
+  color: #3f6260;
+  margin-bottom: 6px;
+}
+.example .textBtn {
+  margin: 2px 0 -7px;
+  color: var(--red);
+}
+.example .textBtn svg {
+  width: 16px;
+}
+.example div[lang='ja'] {
   font-size: 21px;
+  text-wrap: balance;
 }
 .example rt {
   font-size: 0.57em;
@@ -916,6 +957,9 @@ form .primary,
   }
   .status {
     font-size: 12px;
+    column-gap: 7px;
+  }
+  .connection {
     gap: 4px;
   }
   .modes {
@@ -1059,6 +1103,16 @@ form .primary,
   }
   .sessionTop button {
     font-size: 13px;
+  }
+  .feedback {
+    scroll-margin-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  .feedback .actions {
+    gap: 10px;
+  }
+  .feedback .actions button {
+    padding-inline: 13px;
+    gap: 8px;
   }
   summary {
     gap: 10px;
@@ -1228,6 +1282,9 @@ form .primary,
   .wrap {
     width: calc(100% - 24px);
   }
+  .top .wrap {
+    gap: 6px;
+  }
   .heroText {
     padding: 21px 16px 49vw;
   }
@@ -1257,7 +1314,8 @@ form .primary,
   .exercise {
     padding: 26px 13px;
   }
-  .status {
+  .status,
+  .version {
     font-size: 11px;
   }
   .brand {

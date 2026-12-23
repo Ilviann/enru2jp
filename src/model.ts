@@ -8,26 +8,42 @@ export type Mode = (typeof modes)[number]
 const text = z.string().trim().min(1).max(500)
 const label = text.max(96)
 const kind = z.enum(['kana', 'kanji', 'word', 'construction', 'phrase'])
-const itemSchema = z
+const entryKey = { kind, jp: label, kana: label.regex(/^[ぁ-ゖァ-ヺー・\s、。？！]+$/u) }
+const exampleSchema = z
   .strictObject({
-    kind,
-    jp: label,
-    kana: label.regex(/^[ぁ-ゖァ-ヺー・\s、。？！]+$/u),
+    example: text,
+    translation: text,
+    readings: z.array(label).max(100).optional(),
+  })
+  .refine(
+    ({ example, readings }) =>
+      !readings || readings.length === (example.match(/\p{Script=Han}+/gu)?.length ?? 0),
+    'Give a reading for each group of kanji in the example.',
+  )
+const requirementSchema = z.union([z.strictObject(entryKey), z.strictObject({ pattern: label })])
+const extraExample = exampleSchema.safeExtend({
+  requires: z.array(requirementSchema).min(1).max(12).optional(),
+})
+export type UsageExample = z.infer<typeof extraExample>
+const itemSchema = exampleSchema
+  .safeExtend({
+    ...entryKey,
     en: label,
     domain: label,
     theme: label,
     note: text,
-    example: text,
-    translation: text,
+    examples: z.array(extraExample).max(20).optional(),
     pattern: label.optional(),
-    readings: z.array(label).max(100).optional(),
     parts: z.array(label).min(2).max(12).optional(),
     alternatives: z.array(label).max(20).optional(),
     choices: z.array(label).min(2).max(3).optional(),
   })
   .superRefine((item, ctx) => {
-    if (item.readings && item.readings.length !== (item.example.match(/\p{Script=Han}+/gu)?.length ?? 0))
-      ctx.addIssue({ code: 'custom', message: 'Give a reading for each group of kanji in the example.' })
+    if (item.examples) {
+      const sentences = [item, ...item.examples].map((e) => e.example.normalize())
+      if (new Set(sentences).size !== sentences.length)
+        ctx.addIssue({ code: 'custom', message: 'Examples must be distinct.' })
+    }
     if (item.parts && item.parts.join('') !== item.jp)
       ctx.addIssue({ code: 'custom', message: 'Sentence parts must form the Japanese text.' })
     if (item.choices && new Set([...item.choices, item.en]).size !== item.choices.length + 1)
@@ -36,7 +52,7 @@ const itemSchema = z
 export type Item = z.infer<typeof itemSchema>
 // Only the assembled library needs provenance. Progress and pack files stay portable.
 export type LibraryItem = Item & { sourcePack?: string }
-export const identity = (item: Pick<Item, 'kind' | 'jp' | 'kana'>) =>
+export const identity = (item: Pick<Summary, 'kind' | 'jp' | 'kana'>) =>
   JSON.stringify([item.kind, item.jp.normalize(), item.kana.normalize()])
 
 export const packSchema = z
@@ -81,7 +97,7 @@ const progressSchema = z.strictObject({
   exportedAt: date,
   elements: z.array(summary).max(100000),
 })
-export const keyFor = (s: Summary) => JSON.stringify([s.kind, s.jp.normalize(), s.kana.normalize()])
+export const keyFor = identity
 export function exportData(profile: Profile) {
   return {
     format: 'japanese-progress/1',
@@ -160,11 +176,34 @@ export function record(
 
 export const personal = (p: Profile) =>
   [...p.values()].filter((s) => s.kind !== 'domain' && s.kind !== 'theme' && s.kind !== 'syntax')
+const confidentScore = 0.8
+function familiar(profile: Profile, requirement: z.infer<typeof requirementSchema>) {
+  const key =
+    'pattern' in requirement
+      ? identity({ kind: 'syntax', jp: requirement.pattern, kana: '' })
+      : identity(requirement)
+  const entry = profile.get(key)
+  if (!entry) return false
+  const { Reading, Grammar } = entry.skills
+  if (Reading && Reading.score >= confidentScore) return true
+  return (
+    (entry.kind === 'syntax' || entry.kind === 'construction') && (Grammar?.score ?? 0) >= confidentScore
+  )
+}
+export function examplePools(item: Item, profile: Profile) {
+  const regular: UsageExample[] = []
+  const advanced: UsageExample[] = []
+  for (const example of item.examples ?? []) {
+    if (!example.requires) regular.push(example)
+    else if (example.requires.every((r) => familiar(profile, r))) advanced.push(example)
+  }
+  return { regular, advanced }
+}
 export function totals(summaries: Summary[], skill: Skill) {
   const known = summaries.flatMap((s) => (s.skills[skill] ? [s.skills[skill]!] : []))
   return {
     count: known.length,
-    confident: known.filter((s) => s.score >= 0.8).length,
+    confident: known.filter((s) => s.score >= confidentScore).length,
     attempts: known.reduce((sum, s) => sum + s.attempts, 0),
     independent: known.reduce((sum, s) => sum + s.independent, 0),
   }

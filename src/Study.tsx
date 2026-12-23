@@ -5,6 +5,7 @@ import {
   Check,
   Lightbulb,
   RotateCcw,
+  Shuffle,
   Eye,
   ArrowUpRight,
   BookOpen,
@@ -15,7 +16,16 @@ import {
 } from 'lucide-react'
 import { toHiragana } from 'wanakana'
 import { placement, answers, shuffled } from './content'
-import { accepts, identity, type Item, type Result, type Activity, type Skill } from './model'
+import {
+  accepts,
+  examplePools,
+  identity,
+  type Item,
+  type Result,
+  type Activity,
+  type Skill,
+  type UsageExample,
+} from './model'
 import { AudioButton } from './audio'
 import { type State } from './store'
 
@@ -61,24 +71,54 @@ export function Word({
   )
 }
 
-function Example({ item, state }: { item: Item; state: State }) {
+function Example({
+  options,
+  state,
+  advanced = false,
+}: {
+  options: UsageExample[]
+  state: State
+  advanced?: boolean
+}) {
+  const [index, setIndex] = useState(() =>
+    options.length > 1 ? Math.floor(Math.random() * options.length) : 0,
+  )
+  const item = options[index % options.length]
   return (
     <div className="example">
-      <div lang="ja">
-        {item.example.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
-          if (i % 2 === 0 || !item.readings) return jp
-          const kana = item.readings[(i - 1) / 2]
-          const candidate = { kind: 'word' as const, jp, kana }
-          return (
-            <Word
-              key={i}
-              item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
-              state={state}
-            />
-          )
-        })}
+      {advanced && <small>In context</small>}
+      <div aria-live={options.length > 1 ? 'polite' : undefined} aria-atomic="true">
+        <div lang="ja" key={item.example}>
+          {item.example.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
+            if (i % 2 === 0 || !item.readings) return jp
+            const kana = item.readings[(i - 1) / 2]
+            const candidate = { kind: 'word' as const, jp, kana }
+            return (
+              <Word
+                key={i}
+                item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
+                state={state}
+              />
+            )
+          })}
+        </div>
+        <span>{item.translation}</span>
       </div>
-      <span>{item.translation}</span>
+      {options.length > 1 && (
+        <button className="textBtn" onClick={() => setIndex((i) => (i + 1) % options.length)}>
+          <Shuffle /> {advanced ? 'Another sentence' : 'Another example'}
+        </button>
+      )}
+    </div>
+  )
+}
+function Examples({ item, state, single = false }: { item: Item; state: State; single?: boolean }) {
+  const pools = single ? null : examplePools(item, state.profile)
+  return (
+    <div className="examples">
+      <Example options={[item]} state={state} />
+      {pools && pools.regular.length > 0 && <Example options={pools.regular} state={state} />}
+      {pools && pools.advanced.length > 0 && <Example options={pools.advanced} state={state} advanced />}
     </div>
   )
 }
@@ -93,7 +133,7 @@ export function Detail({ item, state }: { item: Item; state: State }) {
         {item.en} {state.mode !== 'Silent' && <AudioButton text={pronounce(item)} />}
       </div>
       <p>{item.note}</p>
-      <Example item={item} state={state} />
+      <Examples item={item} state={state} />
     </div>
   )
 }
@@ -161,17 +201,16 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
       if (skill === 'Grammar') setUsed([])
     } else void finish('missed')
   }
-  const continueButton = (
-    <button className="primary" disabled={busy} onClick={() => next(followup)}>
-      {finalCheck ? 'See results' : followup ? 'Practice again' : 'Next'} <ArrowRight />
-    </button>
-  )
   return (
     <main className="session">
       <div className="sessionTop">
-        <button className="textBtn" onClick={exit} disabled={busy}>
-          <ArrowLeft /> {assessing ? 'Pause' : 'Finish'}
-        </button>
+        {assessing || !result ? (
+          <button className="textBtn" onClick={exit} disabled={busy}>
+            <ArrowLeft /> {assessing ? 'Pause' : 'Finish'}
+          </button>
+        ) : (
+          <span />
+        )}
         {assessing ? (
           <span>
             Placement · {counter.current} of {placement.length}
@@ -383,8 +422,17 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                   {state.mode !== 'Silent' && <AudioButton text={pronounce(item)} />}
                 </div>
                 {(result !== 'independent' || firstTry) && <p>{item.note}</p>}
-                <Example item={item} state={state} />
-                {continueButton}
+                <Examples item={item} state={state} single={assessing} />
+                <div className="actions">
+                  {!assessing && (
+                    <button className="outline" onClick={exit} disabled={busy}>
+                      Finish
+                    </button>
+                  )}
+                  <button className="primary" disabled={busy} onClick={() => next(followup)}>
+                    {finalCheck ? 'See results' : followup ? 'Practice again' : 'Next'} <ArrowRight />
+                  </button>
+                </div>
               </div>
             )}
           </>

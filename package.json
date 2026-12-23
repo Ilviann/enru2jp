@@ -1,11 +1,12 @@
 {
   "name": "japanese-tutor",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "build:testing": "npm version patch --no-git-tag-version && npm run build",
     "preview": "vite preview",
     "test": "tsx --test tests/*.test.ts",
     "format": "prettier --write src tests scripts *.ts",

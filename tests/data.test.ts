@@ -8,6 +8,7 @@ import {
   allowed,
   choose,
   due,
+  examplePools,
   exportData,
   identity,
   merge,
@@ -42,6 +43,79 @@ test('starter content and placement have unambiguous options', () => {
   }
   assert.ok(accepts(station, 'エキ'))
   assert.ok(!accepts(station, 'いき'))
+})
+test('every starter word and kanji has varied, annotated examples with reachable prerequisites', () => {
+  let fluent: Profile = new Map()
+  for (const entry of starter.items) {
+    fluent = record(record(fluent, entry, 'Reading', 'independent'), entry, 'Reading', 'independent')
+  }
+  for (const entry of starter.items.filter((i) => i.kind === 'word' || i.kind === 'kanji')) {
+    const beginner = examplePools(entry, new Map())
+    assert.ok(beginner.regular.length >= 2, entry.jp)
+    assert.equal(beginner.advanced.length, 0)
+    const { regular, advanced } = examplePools(entry, fluent)
+    assert.ok(advanced.length > 0, entry.jp)
+    assert.equal(regular.length + advanced.length, entry.examples!.length)
+    for (const e of [...regular, ...advanced]) {
+      if (/\p{Script=Han}/u.test(e.example)) assert.ok(e.readings?.length, e.example)
+      assert.ok(!e.requires?.some((r) => 'jp' in r && identity(r) === identity(entry)), e.example)
+    }
+  }
+})
+test('harder examples require all words and patterns, including after a progress transfer', () => {
+  const exit = item('出口')
+  const once = record(new Map(), exit, 'Reading', 'independent')
+  const twice = record(once, exit, 'Reading', 'independent')
+  const grammar = (p: Profile) =>
+    record(
+      record(p, item('駅はどこですか'), 'Grammar', 'independent'),
+      item('宝箱はどこですか'),
+      'Grammar',
+      'independent',
+    )
+  const harder = (p: Profile) => examplePools(station, p).advanced.map((e) => e.example)
+  assert.deepEqual(harder(twice), [])
+  assert.deepEqual(harder(grammar(once)), [])
+  const heard = record(record(once, exit, 'Listening', 'independent'), exit, 'Listening', 'independent')
+  assert.deepEqual(harder(grammar(heard)), [])
+  for (const other of [
+    { ...exit, kana: 'いでぐち' },
+    { ...exit, kind: 'kanji' as const },
+  ]) {
+    const familiar = record(
+      record(once, other, 'Reading', 'independent'),
+      other,
+      'Reading',
+      'independent',
+    )
+    assert.deepEqual(harder(grammar(familiar)), [])
+  }
+  const known = parseData(exportData(grammar(twice)))
+  assert.deepEqual(harder(known), ['駅の出口はどこですか。'])
+  assert.deepEqual(harder(record(known, exit, 'Reading', 'missed')), [])
+  assert.doesNotMatch(JSON.stringify(exportData(known)), /examples|requires|translation/)
+})
+test('packs accept single examples and validate extra sentences and their requirements', () => {
+  const parse = (examples: unknown) =>
+    packSchema.parse({ ...starter, items: [{ ...station, examples }] }).items[0]
+  assert.deepEqual(examplePools(parse(undefined), reading), { regular: [], advanced: [] })
+  const extra = {
+    example: '次の駅です。',
+    translation: 'It’s the next station.',
+    readings: ['つぎ', 'えき'],
+  }
+  assert.deepEqual(parse([extra]).examples, [extra])
+  for (const invalid of [
+    { ...extra, translation: '' },
+    { ...extra, readings: ['つぎ'] },
+    { ...extra, requires: [] },
+    { ...extra, requires: [{ kind: 'word', jp: '鍵' }] },
+    { ...extra, requires: [{ pattern: 'A は B です', pack: 'bad' }] },
+    { ...extra, required: ['駅'] },
+    { example: station.example, translation: station.translation },
+  ])
+    assert.throws(() => parse([invalid]))
+  assert.throws(() => parse([extra, extra]))
 })
 test('independent skills, no lesson references, portable round trip', () => {
   const combined = record(reading, station, 'Listening', 'missed', second)
@@ -127,7 +201,11 @@ test('pack validation, update and independent progress', () => {
   const s = addPack({ ...initial(), profile: reading }, pack)
   assert.throws(() => addPack(s, pack))
   assert.throws(() => packSchema.parse({ ...pack, items: [{ ...station, parts: ['a', 'b'] }] }))
-  const changed = addPack(s, { ...pack, version: 2, items: [{ ...station, note: 'Updated example' }] })
+  const changed = addPack(s, {
+    ...pack,
+    version: pack.version + 1,
+    items: [{ ...station, note: 'Updated example' }],
+  })
   assert.equal(changed.packs.length, 1)
   assert.equal(library(changed.packs).find((i) => i.jp === '駅')!.note, 'Updated example')
   assert.deepEqual(changed.profile, reading)

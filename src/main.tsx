@@ -12,6 +12,7 @@ import {
   Check,
   WifiOff,
   CloudCheck,
+  RefreshCw,
   Sunrise,
 } from 'lucide-react'
 import { choose, modes, identity, type Activity, type Skill, type Mode } from './model'
@@ -20,6 +21,7 @@ import { practiced, storage, type State } from './store'
 import { DataPanel, Library, Overview, Progress, type Save } from './Panels'
 import { Study } from './Study'
 import { useVoice } from './audio'
+import { version } from '../package.json'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/lora'
 import './style.css'
@@ -37,13 +39,22 @@ function Status() {
   const [online, setOnline] = useState(navigator.onLine)
   const [cached, setCached] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [updateReady, setUpdateReady] = useState(false)
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
+    const worker = navigator.serviceWorker
+    let controlled = !!worker?.controller
+    const changed = () => {
+      // First install also claims the page. Only offer a reload on later updates.
+      if (controlled && worker.controller) setUpdateReady(true)
+      controlled = !!worker.controller
+    }
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
     if (import.meta.env.PROD) {
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker
+      if (worker) {
+        worker.addEventListener('controllerchange', changed)
+        worker
           .register(import.meta.env.BASE_URL + 'sw.js', { scope: import.meta.env.BASE_URL })
           .then(() => navigator.serviceWorker.ready)
           .then(() => setCached(true))
@@ -51,22 +62,34 @@ function Status() {
       } else setFailed(true)
     }
     return () => {
+      worker?.removeEventListener('controllerchange', changed)
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
     }
   }, [])
+  const label = !online
+    ? 'Offline'
+    : cached
+      ? 'Offline ready'
+      : failed
+        ? 'Online only'
+        : import.meta.env.DEV
+          ? 'Local preview'
+          : 'Preparing offline'
   return (
     <div className="status">
-      {online ? <CloudCheck /> : <WifiOff />}
-      {!online
-        ? 'Offline'
-        : cached
-          ? 'Offline ready'
-          : failed
-            ? 'Online only'
-            : import.meta.env.DEV
-              ? 'Local preview'
-              : 'Preparing offline'}
+      {updateReady ? (
+        <button onClick={() => window.location.reload()}>
+          <RefreshCw /> Reload to update
+        </button>
+      ) : (
+        <span className="connection">
+          {online ? <CloudCheck /> : <WifiOff />} {label}
+        </span>
+      )}
+      <span className="version" title="Japanese Tutor version">
+        v{version}
+      </span>
     </div>
   )
 }

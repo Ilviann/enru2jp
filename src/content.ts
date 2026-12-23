@@ -1,5 +1,6 @@
 import { toKatakana } from 'wanakana'
 import { identity, packSchema, type Item, type LibraryItem, type Pack } from './model'
+import { samples } from './samples'
 
 const topics: Record<string, [string, string]> = {
   land: ['Nature', 'Landscapes'],
@@ -697,6 +698,21 @@ const core: Item[] = rows.map(([topic, kind, word, kana, en, note, example, tran
     ...(parts.length > 1 ? { parts, pattern: patterns[jp] } : {}),
   }
 })
+function prerequisite(name: string) {
+  if (Object.values(patterns).includes(name)) return { pattern: name }
+  const entry = core.find((item) => item.jp === name)
+  if (!entry) throw Error('Unknown example prerequisite: ' + name)
+  return { kind: entry.kind, jp: entry.jp, kana: entry.kana }
+}
+for (const item of core) {
+  if (item.kind !== 'word' && item.kind !== 'kanji') continue
+  item.examples = samples[item.jp].map(([example, translation, readings, requires]) => ({
+    example,
+    translation,
+    readings,
+    requires: requires?.map(prerequisite),
+  }))
+}
 const symbols =
   'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん'
 const sounds =
@@ -730,7 +746,7 @@ export const starter: Pack = packSchema.parse({
   format: 'japanese-pack/1',
   id: 'foundations',
   title: 'Japanese foundations',
-  version: 1,
+  version: 2,
   items,
 })
 export const placement = ['き', 'シ', '木', '駅', '音楽', '水をください'].map((jp) =>
