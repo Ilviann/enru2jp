@@ -2,14 +2,20 @@ import { toHiragana, toKatakana } from 'wanakana'
 import {
   choiceKey,
   identity,
+  readyFor,
   packSchema,
+  packLevel,
+  withinTarget,
   quizSize,
   type Item,
   type LibraryItem,
+  type Level,
   type Pack,
+  type Profile,
 } from './model'
 import { samples } from './samples'
 import { foundations } from './n5'
+import { exercises } from './n5/exercises'
 
 const topics: Record<string, [string, string]> = {
   land: ['Nature', 'Landscapes'],
@@ -751,29 +757,62 @@ const kana: Item[] = [...symbols].flatMap((a, i) =>
   })),
 )
 export const starter: Pack = packSchema.parse({
-  format: 'japanese-pack/1',
+  format: 'japanese-pack/2',
+  level: 'N5',
   id: 'foundations',
   title: 'Japanese foundations',
-  version: 3,
-  items: foundations(core, kana),
+  version: 4,
+  items: foundations(core, kana).map((item) =>
+    (item.kind === 'word' || item.kind === 'construction') && exercises[item.jp]
+      ? { ...item, exercises: exercises[item.jp] }
+      : item,
+  ),
 })
 export const placement = ['き', 'シ', '木', '駅', '音楽', '水をください'].map((jp) =>
   starter.items.find((i) => i.jp === jp)!,
 )
 
-export function library(packs: Pack[]) {
+// Compile each definition once, including those a newer pack overrides. The
+// best definition depends on the selected level and current prerequisites.
+export function catalog(packs: Pack[]) {
   const sources = new Map([starter, ...packs].map((p) => [p.id, p]))
-  const items = new Map<string, LibraryItem>()
+  const entries: LibraryItem[] = []
   for (const pack of sources.values()) {
-    for (const item of pack.items) {
+    const level = packLevel(pack)
+    const recordings = pack.format === 'japanese-pack/2' ? pack.recordings : undefined
+    for (const item of pack.items as Item[]) {
       const key = identity(item)
-      // Replacement entries follow their new pack's order, even when they
-      // previously appeared near the beginning of the starter pack.
-      items.delete(key)
-      items.set(key, { ...item, sourcePack: pack.id })
+      const entry: LibraryItem = { ...item, key, level: item.level ?? level, sourcePack: pack.id }
+      if (recordings && item.exercises) entry.recordings = recordings
+      entries.push(entry)
     }
   }
+  return entries
+}
+
+export function resolveEntries(entries: LibraryItem[], include?: (entry: LibraryItem) => boolean) {
+  const items = new Map<string, LibraryItem>()
+  for (const entry of entries) {
+    if (include && !include(entry)) continue
+    const key = entry.key ?? identity(entry)
+    // Replacement entries follow their new pack's order, even when they
+    // previously appeared near the beginning of the starter pack.
+    items.delete(key)
+    items.set(key, entry)
+  }
   return [...items.values()]
+}
+export function library(packs: Pack[], target?: Level) {
+  return resolveEntries(catalog(packs), (entry) => !target || withinTarget(entry, target))
+}
+export function preparePractice(entries: LibraryItem[], target: Level) {
+  const available = entries.filter((i) => withinTarget(i, target))
+  // Resolve only after checking prerequisites, so locked editions never
+  // displace already playable lessons. Reuse the pool when nothing is gated.
+  if (available.some((i) => i.requires))
+    return (profile: Profile) => resolveEntries(available, (i) => readyFor(profile, i))
+  const pool = resolveEntries(available)
+  return () => pool
 }
 export function shuffled<T>(arr: T[]) {
   const copy = [...arr]
@@ -874,6 +913,7 @@ function meanings(value: string) {
 }
 
 export function answers(item: Item, pool: Item[]) {
+  const size = item.optionCount ?? quizSize
   // Keep author-supplied distractors, even in older two- and three-option packs.
   const choices = new Map<string, string>([[choiceKey(item.en), item.en]])
   function add(value: string) {
@@ -901,14 +941,14 @@ export function answers(item: Item, pool: Item[]) {
     }
     for (const group of groups) {
       for (const i of shuffled(group)) {
-        if (choices.size === quizSize) return
+        if (choices.size === size) return
         if (matchesPrompt(i.jp) || matchesPrompt(i.kana) || i.alternatives?.some(matchesPrompt)) continue
         if (meanings(i.en).some((s) => senses.has(s))) continue
         add(i.en)
       }
     }
   }
-  if (choices.size < quizSize) fill(pool)
-  if (choices.size < quizSize) fill(starter.items)
+  if (choices.size < size) fill(pool)
+  if (choices.size < size) fill(starter.items)
   return shuffled([...choices.values()])
 }

@@ -70,6 +70,19 @@ const pack = (id: string, version: number, title = id): Pack => ({
   items: [placement[0]],
 })
 
+test('reading local progress in database key order does not trigger redundant Drive or local writes', async () => {
+  const { drive, files } = memoryDrive()
+  const state = initial()
+  state.profile = record(state.profile, placement[3], 'Reading', 'independent')
+  state.profile = record(state.profile, placement[2], 'Listening', 'assisted')
+  await syncProgress(drive, state, 'original')
+  const before = structuredClone(files)
+  const reloaded = new Map([...state.profile].reverse())
+  const result = await syncProgress(drive, { ...state, profile: reloaded }, 'original')
+  assert.deepEqual(files, before)
+  assert.equal(result.profile, reloaded)
+})
+
 test('independent pack sync preserves unique packs, picks newest versions and skips foundations', async () => {
   const { drive, data } = memoryDrive()
   const local = [pack('a', 1), pack('b', 2), pack('c', 1)]

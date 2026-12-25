@@ -30,7 +30,7 @@ const second = new Date('2026-03-02T10:00:00Z')
 const reading = record(new Map(), station, 'Reading', 'independent', first)
 const listening = record(new Map(), station, 'Listening', 'assisted', second)
 test('starter content and placement have unambiguous options', () => {
-  assert.equal(starter.version, 3)
+  assert.equal(starter.version, 4)
   assert.equal(placement.length, 6)
   assert.equal(placement.every(Boolean), true)
   for (const entry of starter.items) {

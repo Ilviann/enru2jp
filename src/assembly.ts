@@ -53,6 +53,11 @@ export function englishParts(item: Item) {
   return chunks
 }
 
+export function matchesAssembly(item: Item, build: ReturnType<typeof assembly>, selected: string[]) {
+  const same = (order: string[]) =>
+    order.length === selected.length && order.every((tile, i) => tile === selected[i])
+  return same(build.solution) || (build.lang === 'ja' && !!item.alternativeParts?.some(same))
+}
 export function assembly(item: Item, pool: Item[], direction: 'ja' | 'en') {
   const english = englishParts(item)
   const lang = direction === 'en' && english.length >= 2 ? 'en' : 'ja'

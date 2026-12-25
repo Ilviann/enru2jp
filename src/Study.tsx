@@ -17,9 +17,11 @@ import {
 } from 'lucide-react'
 import { toHiragana } from 'wanakana'
 import { placement, answers, shuffled } from './content'
-import { assembly } from './assembly'
+import { assembly, matchesAssembly } from './assembly'
 import {
   accepts,
+  afterLesson,
+  hasJapanese,
   examplePools,
   identity,
   personal,
@@ -28,10 +30,9 @@ import {
   type Item,
   type Result,
   type Activity,
-  type Skill,
   type UsageExample,
 } from './model'
-import { AudioButton } from './audio'
+import { AudioButton, LineAudio, SpokenChoice } from './audio'
 import { type State } from './store'
 
 export const skillIcons = {
@@ -92,6 +93,29 @@ export function Word({
   )
 }
 
+export function JapaneseText({
+  text,
+  readings,
+  state,
+}: {
+  text: string
+  readings?: string[]
+  state: State
+}) {
+  if (!readings) return text
+  return text.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
+    if (i % 2 === 0) return jp
+    const kana = readings[(i - 1) / 2]
+    const candidate = { kind: 'word' as const, jp, kana }
+    return (
+      <Word
+        key={i}
+        item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
+        state={state}
+      />
+    )
+  })
+}
 function Sentence({
   item,
   state,
@@ -105,20 +129,13 @@ function Sentence({
     <div className="sentence">
       <div>
         <div lang="ja">
-          {item.example.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
-            if (i % 2 === 0 || !item.readings) return jp
-            const kana = item.readings[(i - 1) / 2]
-            const candidate = { kind: 'word' as const, jp, kana }
-            return (
-              <Word
-                key={i}
-                item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
-                state={state}
-              />
-            )
-          })}
+          <JapaneseText text={item.example} readings={item.readings} state={state} />
         </div>
-        {translate && <span>{item.translation}</span>}
+        {translate && (
+          <span>
+            {item.translation} <LineAudio text={item.translation} />
+          </span>
+        )}
       </div>
       {state.mode !== 'Silent' && (
         <AudioButton text={item.example} label={'Play sentence: ' + item.example} />
@@ -175,7 +192,10 @@ function Dialogue({
 }) {
   return (
     <div className="dialogue">
-      <p>{line.situation}</p>
+      <p>
+        {line.situation}
+        <LineAudio text={line.situation} />
+      </p>
       <Sentence item={line} state={state} translate={translate} />
     </div>
   )
@@ -190,23 +210,102 @@ export function Detail({ item, state }: { item: Item; state: State }) {
       <div className="definition">
         {item.en} {state.mode !== 'Silent' && <AudioButton text={pronounce(item)} />}
       </div>
-      <p>{item.note}</p>
-      {item.pattern && <small className="pattern">{item.pattern}</small>}
+      <p>
+        {item.note} <LineAudio text={item.note} label="Play note" />
+      </p>
+      {item.pattern && (
+        <small className="pattern">
+          {item.pattern} <LineAudio text={item.pattern} label="Play pattern" />
+        </small>
+      )}
       <Examples item={item} state={state} />
     </div>
   )
 }
-type Props = {
+export function AnswerInput({
+  speaking = false,
+  dictation = false,
+  busy,
+  submit,
+}: {
+  speaking?: boolean
+  dictation?: boolean
+  busy: boolean
+  submit: (v: string) => void
+}) {
+  const [input, setInput] = useState('')
+  const [romaji, setRomaji] = useState(true)
+  const typed = romaji ? toHiragana(input) : input
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (speaking || input.trim()) submit(speaking ? input : typed)
+      }}
+    >
+      {!speaking && (
+        <div className="toggles">
+          {['Romaji', 'Japanese'].map((label, i) => (
+            <button
+              type="button"
+              className={romaji === (i === 0) ? 'active' : ''}
+              key={label}
+              onClick={() => {
+                setInput('')
+                setRomaji(i === 0)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <input
+        lang={speaking || !romaji ? 'ja' : 'en'}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        aria-label="Your answer"
+        placeholder={
+          speaking ? 'Type or dictate (optional)' : romaji ? 'Type in romaji' : 'Type in Japanese'
+        }
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+      />
+      {!speaking && romaji && (
+        <div className="translit" lang="ja">
+          {typed} {!dictation && <LineAudio text={typed} label="Play your answer" />}
+        </div>
+      )}
+      {!dictation && (speaking || !romaji) && <LineAudio text={input} label="Play your answer" />}
+      <button disabled={busy || (!speaking && !input.trim())} className="primary">
+        {speaking ? 'Reveal answer' : 'Check answer'} <ArrowRight />
+      </button>
+    </form>
+  )
+}
+export type StudyProps = {
   activity: Activity
   state: State
   items: Item[]
   assessing: boolean
   busy: boolean
   onSave: (result: Result) => Promise<boolean>
-  next: (override?: Skill) => void
+  voice: boolean
+  next: (override?: Activity) => void
   exit: () => void
 }
-export function Study({ activity, state, items, assessing, busy, onSave, next, exit }: Props) {
+export function Study({
+  activity,
+  state,
+  items,
+  assessing,
+  busy,
+  onSave,
+  next,
+  exit,
+  voice,
+}: StudyProps) {
   const { item, skill } = activity
   const [teaching, setTeaching] = useState(!!activity.teach)
   const dialogue = skill === 'Reading' && !assessing ? item.dialogue : undefined
@@ -225,7 +324,6 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   })
   const [used, setUsed] = useState<number[]>([])
   const [input, setInput] = useState('')
-  const [romaji, setRomaji] = useState(true)
   const [hint, setHint] = useState(false)
   const [mistake, setMistake] = useState('')
   const [revealed, setRevealed] = useState(false)
@@ -238,10 +336,15 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   const Icon = dialogue ? MessagesSquare : skillIcons[skill]
   const stat = state.profile.get(identity(item))?.skills[skill]
   const firstTry = !stat || stat.score < 0.65
+  const clueText =
+    dialogue || firstTry
+      ? item.note
+      : skill === 'Recall'
+        ? 'The reading begins with ' + item.kana[0] + '…'
+        : item.example + ' · ' + item.translation
   const reading = skill === 'Reading',
     listening = skill === 'Listening',
     speaking = skill === 'Speaking'
-  const typed = romaji ? toHiragana(input) : input
   const prompts = {
     Reading: dialogue?.continuation
       ? 'What would you say next?'
@@ -259,7 +362,7 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   const finalCheck = assessing && counter.current === placement.length
   const supported = hint || !!mistake
   const followup =
-    activity.teach && item.kind !== 'kana' ? (item.parts ? 'Grammar' : 'Recall') : undefined
+    activity.teach && result ? afterLesson(item, state.profile, state.mode, voice) : undefined
   useEffect(() => {
     if (result) feedback.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [result])
@@ -279,13 +382,16 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   }
   function check(value: string) {
     const correct = build
-      ? used.length === build.solution.length &&
-        used.every((i, n) => build.tiles[i] === build.solution[n])
+      ? matchesAssembly(
+          item,
+          build,
+          used.map((i) => build.tiles[i]),
+        )
       : reading || listening
         ? value === answer
         : accepts(item, value)
     if (correct) void finish(supported ? 'assisted' : 'independent')
-    else if (!mistake && !assessing) {
+    else if (!mistake && !assessing && choices.length !== 2) {
       setMistake(value)
       if (firstTry) setHint(true)
       if (skill === 'Grammar') setUsed([])
@@ -341,12 +447,15 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
               <Dialogue line={dialogue} state={state} translate={!!result || hint} />
             ) : reading || build?.lang === 'en' ? (
               <div className={item.jp.length > 6 ? 'jp long' : 'jp'}>
-                <Word item={item} state={state} hide={assessing} onHint={() => setHint(true)} />
+                <Word item={item} state={state} hide={assessing} onHint={() => setHint(true)} />{' '}
+                <AudioButton label={'Play prompt: ' + item.jp} text={pronounce(item)} />
               </div>
             ) : listening ? (
               <AudioButton large text={pronounce(item)} />
             ) : (
-              <h2 className="cue">{item.en}</h2>
+              <h2 className="cue">
+                {item.en} <LineAudio text={item.en} />
+              </h2>
             )}
             {!result && !revealed && (
               <>
@@ -362,75 +471,38 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                 )}
                 {hint && !assessing && (
                   <p className="hint" ref={clue}>
-                    <Lightbulb />{' '}
-                    {dialogue
-                      ? item.note
-                      : firstTry
-                        ? item.note
-                        : skill === 'Recall'
-                          ? 'The reading begins with ' + item.kana[0] + '…'
-                          : item.example + ' · ' + item.translation}
+                    <Lightbulb /> <span>{clueText}</span>
+                    {!(listening && choices.some(hasJapanese)) && (
+                      <LineAudio text={clueText} label="Play hint" />
+                    )}
                   </p>
                 )}
                 {(reading || listening) && (
                   <div className="choices" lang={dialogue ? 'ja' : 'en'}>
                     {choices.map((c) => (
-                      <button key={c} disabled={busy || mistake === c} onClick={() => check(c)}>
-                        {c}
-                      </button>
+                      <SpokenChoice key={c} text={c} locked={listening}>
+                        <button
+                          className="answerChoice"
+                          disabled={busy || mistake === c}
+                          onClick={() => check(c)}
+                        >
+                          {c}
+                        </button>
+                      </SpokenChoice>
                     ))}
                   </div>
                 )}
                 {(speaking || skill === 'Recall') && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      if (speaking) setRevealed(true)
-                      else if (input.trim()) check(typed)
+                  <AnswerInput
+                    busy={busy}
+                    speaking={speaking}
+                    submit={(value) => {
+                      if (speaking) {
+                        setInput(value)
+                        setRevealed(true)
+                      } else check(value)
                     }}
-                  >
-                    {!speaking && (
-                      <div className="toggles">
-                        {['Romaji', 'Japanese'].map((label, i) => (
-                          <button
-                            type="button"
-                            className={romaji === (i === 0) ? 'active' : ''}
-                            key={label}
-                            onClick={() => {
-                              setInput('')
-                              setRomaji(i === 0)
-                            }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <input
-                      lang={speaking || !romaji ? 'ja' : 'en'}
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      aria-label="Your answer"
-                      placeholder={
-                        speaking
-                          ? 'Type or dictate (optional)'
-                          : romaji
-                            ? 'Type in romaji'
-                            : 'Type in Japanese'
-                      }
-                      value={input}
-                      onChange={(e) => setInput(e.target.value)}
-                    />
-                    {!speaking && romaji && (
-                      <div className="translit" lang="ja">
-                        {typed}
-                      </div>
-                    )}
-                    <button disabled={busy || (!speaking && !input.trim())} className="primary">
-                      {speaking ? 'Reveal answer' : 'Check answer'} <ArrowRight />
-                    </button>
-                  </form>
+                  />
                 )}
                 {build && (
                   <>
@@ -457,16 +529,24 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                           {used.length} / {build.solution.length}
                         </small>
                       )}
+                      {build.lang === 'ja' && (
+                        <LineAudio
+                          text={used.map((i) => build.tiles[i]).join('')}
+                          label="Play your sentence"
+                        />
+                      )}
                     </div>
                     <div className="tiles" role="group" aria-label="Available tiles" lang={build.lang}>
                       {build.tiles.map((t, i) => (
-                        <button
-                          disabled={busy || used.includes(i) || used.length === build.solution.length}
-                          key={i}
-                          onClick={() => setUsed([...used, i])}
-                        >
-                          {t}
-                        </button>
+                        <SpokenChoice key={i} tile text={t}>
+                          <button
+                            disabled={busy || used.includes(i) || used.length === build.solution.length}
+                            className="tileChoice"
+                            onClick={() => setUsed([...used, i])}
+                          >
+                            {t}
+                          </button>
+                        </SpokenChoice>
                       ))}
                     </div>
                     <div ref={checkTiles} className="actions checkTiles">
@@ -506,7 +586,11 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
             )}
             {revealed && !result && (
               <div className="reveal">
-                {input && <p lang="ja">{input}</p>}
+                {input && (
+                  <p lang="ja">
+                    {input} <LineAudio text={input} label="Play your answer" />
+                  </p>
+                )}
                 <Detail item={item} state={state} />
                 <p>How did you do?</p>
                 <div className="ratings">
@@ -538,7 +622,11 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                   · {item.en}
                   {state.mode !== 'Silent' && <AudioButton text={pronounce(item)} />}
                 </div>
-                {(result !== 'independent' || firstTry) && <p>{item.note}</p>}
+                {(result !== 'independent' || firstTry) && (
+                  <p>
+                    {item.note} <LineAudio text={item.note} label="Play note" />
+                  </p>
+                )}
                 <Examples item={item} state={state} single={assessing} />
                 <div className="actions">
                   {!assessing && (

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Cloud, CloudCheck, Download, RefreshCw } from 'lucide-react'
 import { connectDrive, forgetToken, openDrive, validClientId, type DriveSettings } from './drive'
-import { download, Intro, type Save } from './Panels'
+import { download, Intro, jsonForTransfer, type Save } from './Panels'
 import { preparePacks, syncPacks, syncProgress, type PackPlan } from './sync'
 import type { State } from './store'
-import type { Pack } from './model'
+import { packLevel, type Pack, type Item } from './model'
 
 function useDriveAction() {
   const pending = useRef<AbortController | null>(null)
@@ -45,7 +45,15 @@ function useDriveAction() {
   return { busy, online, notice, run, clear: () => setError('') }
 }
 
-export function Options({ settings, save }: { settings?: DriveSettings; save: Save }) {
+export function Options({
+  settings,
+  save,
+  children,
+}: {
+  settings?: DriveSettings
+  save: Save
+  children: React.ReactNode
+}) {
   const [input, setInput] = useState('')
   const { busy, online, notice, run, clear } = useDriveAction()
   const id = input.trim()
@@ -53,6 +61,7 @@ export function Options({ settings, save }: { settings?: DriveSettings; save: Sa
   return (
     <main className="panel narrow">
       <Intro title="Options">These settings apply only to this browser.</Intro>
+      {children}
       <section>
         <h2>Progress and packs synchronization</h2>
         <div className="sheet data driveOptions">
@@ -257,7 +266,8 @@ function PackChoices({
           )}
           {options.map(({ pack, file }, i) => {
             const source = file ? 'Google Drive' : 'This device'
-            const value = difference && pack.items[difference.index]?.[difference.field]
+            const entry: Item | undefined = difference && pack.items[difference.index]
+            const value = difference && entry?.[difference.field]
             return (
               <div key={file?.id ?? 'local'} className="copy">
                 <label>
@@ -272,6 +282,10 @@ function PackChoices({
                     <small>
                       {pack.title} ·{' '}
                       {pack.items.length === 1 ? '1 entry' : pack.items.length + ' entries'}
+                      {packLevel(pack) && ' · ' + packLevel(pack)}
+                      {pack.format === 'japanese-pack/2' &&
+                        pack.recordings &&
+                        ' · ' + Object.keys(pack.recordings).length + ' recordings'}
                     </small>
                     {difference && (
                       <span className="difference">
@@ -284,7 +298,7 @@ function PackChoices({
                   className="circle"
                   aria-label={`Download ${source} copy of ${id}`}
                   onClick={() =>
-                    download(`${id}-${i + 1}.json`, JSON.stringify(pack, null, 2), 'application/json')
+                    download(`${id}-${i + 1}.json`, jsonForTransfer(pack), 'application/json')
                   }
                 >
                   <Download />

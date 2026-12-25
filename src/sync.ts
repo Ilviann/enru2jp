@@ -6,7 +6,15 @@ import type { State } from './store'
 const progressPrefix = 'japanese-tutor-progress-'
 const packPrefix = 'japanese-tutor-pack-'
 const packName = (pack: Pack) => `${packPrefix}${pack.id}.v${pack.version}.json`
-const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
+
+// IndexedDB returns rows in key order. Import and practice can insert the
+// same rows in a different order without changing a single skill.
+function sameProgress(a: Profile, b: Profile) {
+  if (a.size !== b.size) return false
+  for (const [key, summary] of a) if (!equal(summary, b.get(key))) return false
+  return true
+}
 
 // Check again after downloads or an interactive choice, before overwriting a file.
 async function checkFiles(drive: Drive, prefix: string, files: DriveFile[]) {
@@ -38,8 +46,8 @@ export async function syncProgress(drive: Drive, state: State, deviceId: string)
     if (file.name === name) own = { file, profile: remote }
     profile = merge(profile, remote)
   }
-  const data = exportData(profile)
-  if (profile.size && (!own || !equal(data.elements, [...own.profile.values()]))) {
+  if (profile.size && (!own || !sameProgress(profile, own.profile))) {
+    const data = exportData(profile)
     // A union of two valid profiles can exceed the file format's entry limit.
     if (data.elements.length > 100000) throw Error('Combined progress exceeds 100,000 entries.')
     await checkFiles(drive, progressPrefix, files)
@@ -53,9 +61,9 @@ type Copy = { pack: Pack; file?: DriveFile }
 function firstDifference(options: Copy[]) {
   const first = options[0].pack
   for (let index = 0; index < first.items.length; index++) {
-    const entry = first.items[index]
+    const entry: Item = first.items[index]
     for (const { pack } of options.slice(1)) {
-      const other = pack.items[index]
+      const other: Item | undefined = pack.items[index]
       if (!other) return
       if (equal(entry, other)) continue
       const fields = Object.keys({ ...entry, ...other }) as (keyof Item)[]

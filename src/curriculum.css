@@ -1,0 +1,447 @@
+.targetSetting .rowHead {
+  margin: 0;
+}
+.targetSetting select {
+  min-width: 105px;
+}
+.levelFilter {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin: 0 0 24px;
+}
+.levelFilter label {
+  font-weight: 600;
+}
+.levelFilter small {
+  flex: 1 1 270px;
+}
+.levelSummary summary b {
+  min-width: 44px;
+  color: #355a57;
+}
+.levelSkills {
+  padding: 0 21px 14px;
+}
+.levelSkills > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.levelSkills strong {
+  min-width: 100px;
+}
+.levelSkills > div:last-child {
+  border: none;
+}
+.entryExercises {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.entryExercises button {
+  width: 100%;
+  color: #355a57;
+}
+.entryExercises small {
+  margin-top: 6px;
+}
+@media (min-width: 920px) {
+  .quickPractice:has(button:nth-child(8)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  .quickPractice:has(button:nth-child(4)) button svg {
+    display: none;
+  }
+}
+.pack > div {
+  min-width: 0;
+}
+.pack .circle + .circle {
+  margin-left: -6px;
+}
+.removePack {
+  color: var(--red);
+}
+.removePack:hover {
+  background: #fae3da;
+}
+.removal {
+  width: min(440px, calc(100% - 32px));
+  padding: clamp(20px, 5vw, 32px);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.removal::backdrop {
+  background: #0f212369;
+}
+.removal h2 {
+  margin-top: 16px;
+}
+.removal p {
+  margin: 12px 0;
+}
+.removal .actions {
+  margin-top: 22px;
+  gap: 12px;
+  justify-content: flex-start;
+}
+.removal .destructive {
+  background: #a63925;
+}
+.removal .textBtn {
+  margin-top: 12px;
+}
+.contextStudy {
+  padding: clamp(22px, 5vw, 40px) clamp(14px, 4vw, 40px);
+}
+.contextStudy h1 {
+  font-size: clamp(24px, 4.6vw, 32px);
+}
+.contextStudy h2.question {
+  font:
+    500 clamp(20px, 4vw, 23px)/1.7 'DM Sans Variable',
+    sans-serif;
+  letter-spacing: normal;
+  margin: 20px auto;
+  white-space: pre-line;
+}
+.contextStudy h2.question[lang='ja'] {
+  font-family: 'Yu Gothic Medium', 'Yu Gothic', Meiryo, 'Noto Sans CJK JP', sans-serif;
+}
+.contextStudy .blank {
+  display: inline-block;
+  vertical-align: baseline;
+  padding: 0 6px;
+  margin-inline: 4px;
+  min-width: 2.5em;
+  color: #305e59;
+  background: #e9f1ea;
+  border-radius: 6px 6px 0 0;
+  border-bottom: 2px solid #477872;
+}
+.contextChoices button {
+  text-align: left;
+  min-height: 54px;
+  padding: 12px;
+}
+.contextStudy .feedback .actions {
+  margin-top: 22px;
+}
+.contextStudy :is(.clue, .feedback):focus {
+  outline: none;
+}
+.material {
+  font-size: 18px;
+  text-align: left;
+  background: #f4f3ed;
+  border-radius: 14px;
+  padding: 18px;
+  margin: 18px 0;
+  max-height: clamp(220px, 48vh, 540px);
+  overflow: auto;
+  scrollbar-color: #a9b3a9 transparent;
+  white-space: pre-wrap;
+}
+.material:focus-visible {
+  outline: 2px solid #49717c;
+  outline-offset: 3px;
+}
+.material > div[lang='ja'],
+.passageLines [lang='ja'] {
+  line-height: 2;
+}
+.passageLines > div,
+.conversation .turnText {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.passageLines > div > div,
+.conversation .turnText > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.passageLines > div + div {
+  margin-top: 8px;
+}
+.material .audio button,
+.contextStudy .question .audio button,
+.detail p .audio button,
+.feedback p .audio button,
+.pattern .audio button,
+.hint .audio button {
+  width: 36px;
+  height: 36px;
+  color: #355a57;
+  background: #e8efe7;
+}
+.material .audio,
+.hint .audio {
+  flex-shrink: 0;
+}
+.material .audio button.playing,
+.contextStudy .question .audio button.playing,
+.audio button.playing {
+  background: #f7d9ca;
+  color: var(--red);
+}
+.material th .audio {
+  margin-left: 3px;
+}
+.material th .audio button {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+}
+.material th .audio svg {
+  width: 17px;
+}
+.spokenChoice,
+.spokenTile {
+  display: flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+.spokenChoice .answerChoice,
+.spokenTile .tileChoice {
+  flex: 1;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  min-width: 0;
+}
+.spokenTile .tileChoice {
+  min-width: 42px;
+}
+.spokenChoice .audio,
+.spokenTile .audio {
+  align-items: stretch;
+}
+.choices .spokenChoice .audio .circle,
+.tiles .audio .circle {
+  background: #edf2eb;
+  color: #355a57;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  height: 100%;
+  border: 1px solid #d5d9d4;
+  border-left: 0;
+  border-radius: 0 12px 12px 0;
+}
+.tiles.target .audio .circle {
+  border: 1px solid #ced7cf;
+  border-radius: 12px;
+}
+.choices .spokenChoice .audio .circle:is(:hover, .playing),
+.tiles .audio .circle:is(:hover, .playing) {
+  background: #f7d9ca;
+  color: var(--red);
+}
+.spokenChoice:has([role='alert']),
+.spokenTile:has([role='alert']) {
+  flex-wrap: wrap;
+}
+.spokenChoice .audio:has([role='alert']),
+.spokenTile .audio:has([role='alert']) {
+  flex-direction: column;
+  max-width: 45%;
+}
+.contextStudy .transcript {
+  max-height: 60vh;
+}
+.jp .audio {
+  vertical-align: middle;
+}
+.jp .audio .circle {
+  color: #355a57;
+}
+.question .audio {
+  margin-left: 6px;
+}
+.tiles .spokenTile .tileChoice {
+  padding-inline: 10px;
+}
+.tiles .spokenTile .circle svg {
+  width: 18px;
+}
+.answerChoice:focus-visible,
+.tileChoice:focus-visible {
+  z-index: 1;
+}
+.contextStudy form {
+  margin-top: 20px;
+}
+.contextStudy form input {
+  max-width: 100%;
+}
+.material rt {
+  font-size: 0.58em;
+}
+.material .word {
+  border-bottom: 1px dotted #b2b6ab;
+}
+.material table {
+  width: 100%;
+  font-size: 16px;
+  border-spacing: 0;
+  border-collapse: separate;
+  background: #fffefa;
+  border-radius: 9px;
+}
+.material > div + table {
+  margin-top: 12px;
+}
+.material :is(td, th) {
+  min-width: 5.25em;
+  max-width: 15em;
+  padding: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.material th {
+  font-weight: 600;
+  color: #315956;
+}
+.material thead th {
+  position: sticky;
+  top: -18px;
+  background: #e0eae2;
+}
+.material tbody th {
+  position: sticky;
+  left: -18px;
+  background: #edf0e9;
+}
+.material thead th:first-child {
+  z-index: 1;
+  left: -18px;
+}
+.conversation {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+}
+.material h3 + .conversation,
+.material div + .conversation {
+  margin-top: 14px;
+}
+.conversation dt {
+  font:
+    620 14px/1.5 'DM Sans Variable',
+    sans-serif;
+  color: #3e6e64;
+}
+.conversation dd {
+  margin: 0;
+}
+.conversation .translation {
+  font-size: 15px;
+  color: var(--muted);
+}
+.material.translation {
+  white-space: pre-line;
+  padding: 0;
+}
+.material.translation p,
+.material.translation dl {
+  padding: 16px;
+}
+.conversationAudio {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 10px;
+  background: #f4f3ed;
+  border-radius: 14px;
+}
+.conversationAudio .primary {
+  background: #355a57;
+}
+.conversationAudio .primary:hover {
+  background: #244440;
+}
+.conversationAudio small {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .contextStudy .clue {
+    scroll-margin-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  .levelSkills {
+    padding-inline: 14px;
+  }
+  .material {
+    font-size: 17px;
+    padding: 12px;
+  }
+  .material table {
+    font-size: 15px;
+  }
+  .material :is(td, th) {
+    min-width: 4.6em;
+    padding: 8px 6px;
+  }
+  .material thead th {
+    top: -12px;
+  }
+  .material tbody th,
+  .material thead th:first-child {
+    left: -12px;
+  }
+}
+@media (max-width: 590px) {
+  .contextChoices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .contextChoices button {
+    min-height: 48px;
+    padding: 10px;
+    font-size: 16px;
+  }
+  .pack {
+    gap: 10px;
+  }
+  .pack .circle + .circle {
+    margin-left: 0;
+  }
+  .levelFilter {
+    justify-content: space-between;
+  }
+  .levelFilter small {
+    flex-basis: 100%;
+  }
+  .conversationAudio .primary,
+  .conversationAudio select {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 410px) {
+  .removal .actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pack > svg {
+    display: none;
+  }
+  .conversationAudio {
+    gap: 6px;
+    padding: 14px 6px;
+  }
+  .conversationAudio .primary,
+  .conversationAudio select {
+    padding-inline: 8px;
+  }
+  .contextStudy .feedback .actions button {
+    padding-inline: 10px;
+  }
+}
