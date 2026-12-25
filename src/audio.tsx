@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Volume2 } from 'lucide-react'
 const synth = window.speechSynthesis
 function japanese() {
@@ -23,13 +23,26 @@ export function useVoice() {
   }, [])
   return voice
 }
-export function AudioButton({ text, large = false }: { text: string; large?: boolean }) {
+let current: SpeechSynthesisUtterance | undefined
+export function AudioButton({
+  text,
+  large = false,
+  label = 'Play Japanese audio',
+}: {
+  text: string
+  large?: boolean
+  label?: string
+}) {
   const voice = useVoice()
+  const utterance = useRef<SpeechSynthesisUtterance>(undefined)
   const [error, setError] = useState(false)
   const [playing, setPlaying] = useState(false)
   useEffect(
     () => () => {
-      synth?.cancel()
+      if (current && current === utterance.current) {
+        synth?.cancel()
+        current = undefined
+      }
     },
     [text],
   )
@@ -38,12 +51,17 @@ export function AudioButton({ text, large = false }: { text: string; large?: boo
     setError(false)
     synth.cancel()
     const msg = new SpeechSynthesisUtterance(text)
+    current = utterance.current = msg
     msg.voice = voice
     msg.lang = voice.lang
     msg.rate = rate
     msg.onstart = () => setPlaying(true)
-    msg.onend = () => setPlaying(false)
+    msg.onend = () => {
+      if (current === msg) current = undefined
+      setPlaying(false)
+    }
     msg.onerror = (e) => {
+      if (current === msg) current = undefined
       setPlaying(false)
       if (!['interrupted', 'canceled'].includes(e.error)) setError(true)
     }
@@ -54,7 +72,7 @@ export function AudioButton({ text, large = false }: { text: string; large?: boo
     <span className="audio">
       <button
         className={'circle ' + (large ? 'large ' : '') + (playing ? 'playing' : '')}
-        aria-label="Play Japanese audio"
+        aria-label={label}
         onClick={() => speak(0.94)}
       >
         <Volume2 />

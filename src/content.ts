@@ -1,6 +1,15 @@
-import { toKatakana } from 'wanakana'
-import { identity, packSchema, type Item, type LibraryItem, type Pack } from './model'
+import { toHiragana, toKatakana } from 'wanakana'
+import {
+  choiceKey,
+  identity,
+  packSchema,
+  quizSize,
+  type Item,
+  type LibraryItem,
+  type Pack,
+} from './model'
 import { samples } from './samples'
+import { foundations } from './n5'
 
 const topics: Record<string, [string, string]> = {
   land: ['Nature', 'Landscapes'],
@@ -668,6 +677,7 @@ const exampleReadings: Record<string, string> = {
   左: 'ひだり',
   着: 'つ',
   二枚: 'にまい',
+  一枚: 'いちまい',
   一度: 'いちど',
   願: 'ねが',
   夢: 'ゆめ',
@@ -683,6 +693,7 @@ const core: Item[] = rows.map(([topic, kind, word, kana, en, note, example, tran
   const [domain, theme] = topics[topic]
   const parts = word.split('|')
   const jp = parts.join('')
+  const groups = jp.match(/\p{Script=Han}+/gu) ?? []
   const readings = example.match(/\p{Script=Han}+/gu)?.map((token) => exampleReadings[token])
   return {
     domain,
@@ -690,6 +701,7 @@ const core: Item[] = rows.map(([topic, kind, word, kana, en, note, example, tran
     kind,
     jp,
     kana,
+    ...(groups.length > 1 ? { jpReadings: groups.map((token) => exampleReadings[token]) } : {}),
     en,
     note,
     example,
@@ -738,16 +750,12 @@ const kana: Item[] = [...symbols].flatMap((a, i) =>
     translation: 'Hiragana and katakana for ' + sounds[i],
   })),
 )
-const items = core.flatMap((item, i) =>
-  i % 3 === 0 ? [item, ...kana.slice((i / 3) * 2, (i / 3) * 2 + 2)] : [item],
-)
-items.push(...kana.slice(Math.ceil(core.length / 3) * 2))
 export const starter: Pack = packSchema.parse({
   format: 'japanese-pack/1',
   id: 'foundations',
   title: 'Japanese foundations',
-  version: 2,
-  items,
+  version: 3,
+  items: foundations(core, kana),
 })
 export const placement = ['き', 'シ', '木', '駅', '音楽', '水をください'].map((jp) =>
   starter.items.find((i) => i.jp === jp)!,
@@ -775,18 +783,132 @@ export function shuffled<T>(arr: T[]) {
   }
   return copy
 }
+
+// Exclude near-synonyms even when the cards teach different registers or
+// spellings. A learner may hear the prompt without seeing any kanji.
+const related = [
+  '私 僕',
+  '父 お父さん',
+  '母 お母さん',
+  '兄 お兄さん',
+  '姉 お姉さん',
+  '祖父 お祖父さん',
+  '祖母 おばあさん',
+  '夫 ご主人',
+  '妻 奥さん',
+  '先生 教師',
+  '学生 生徒',
+  '学校 校',
+  'テスト 試験',
+  '警官 おまわりさん',
+  '皆さん みんな',
+  '誰 どなた',
+  '車 自動車',
+  '戸 ドア',
+  'トイレ お手洗い',
+  '家 うち',
+  'お風呂 ふろ',
+  '晩ご飯 夕飯',
+  'ご飯 食事',
+  '零 ゼロ',
+  'コップ カップ',
+  '夜 晩',
+  'こちら こっち',
+  'そちら そっち',
+  'あちら あっち あそこ',
+  'どちら どっち',
+  'どうして なぜ',
+  'どう いかが',
+  '隣 横',
+  '大きい 大きな',
+  '小さい 小さな',
+  'ええ はい',
+  'どうも ありがとう ありがとうございます',
+  'ごめんなさい すみません',
+  'じゃ それでは では',
+  'そして そうして それから',
+  'しかし でも',
+  'すぐ すぐに',
+  'する やる',
+  '働く 勤める',
+  '始まる 始める',
+  '開く 開ける',
+  '閉まる 閉める 閉じる',
+  '終わる 終わり',
+  'あげる くれる',
+  '思う 考える',
+  '話 話す',
+  'また もう一度',
+  'ください お願いします',
+  '辞書 字引',
+  '服 洋服',
+  'シャツ ワイシャツ',
+  'ボールペン ペン 万年筆',
+  '携帯電話 スマホ 電話',
+  '音楽 曲 歌',
+  '始まり 初め',
+  '少し ちょっと',
+  '多い たくさん',
+  'とても たいへん',
+  '細い 薄い',
+  '厚い 太い',
+  'お茶 茶 緑茶',
+  '朝 今朝',
+  '晩 今晩 夕 夕方',
+  'キロ キロメートル キログラム',
+  '近い 近く そば',
+  '嫌い 嫌',
+  '着る 履く かぶる',
+  '好き 大好き',
+].map((group) => group.split(' '))
+
+// An English option may give two senses or a qualifier, e.g. "blue or green"
+// and "blue (color)". Don't offer either as a wrong answer to the other.
+function meanings(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/\s*\([^)]*\)/gu, '')
+    .split(' or ')
+    .map((s) => choiceKey(s.replace(/^(to |the |a |an )/u, '')))
+    .filter(Boolean)
+}
+
 export function answers(item: Item, pool: Item[]) {
-  const candidates = pool.filter((i) => i.jp !== item.jp && i.kana !== item.kana && i.en !== item.en)
-  const distractors = new Set<string>()
-  for (const subset of [
-    candidates.filter((i) => i.theme === item.theme),
-    candidates.filter((i) => i.kind === item.kind),
-    candidates,
-  ]) {
-    for (const i of shuffled(subset)) {
-      if (distractors.size >= 3) break
-      distractors.add(i.en)
+  // Keep author-supplied distractors, even in older two- and three-option packs.
+  const choices = new Map<string, string>([[choiceKey(item.en), item.en]])
+  function add(value: string) {
+    const key = choiceKey(value)
+    if (key && !choices.has(key)) choices.set(key, value)
+  }
+  item.choices?.forEach(add)
+  const senses = new Set(meanings(item.en))
+  const prompt = choiceKey(item.jp)
+  const excluded = new Set(
+    [
+      prompt,
+      item.kana,
+      ...(item.alternatives ?? []),
+      toHiragana(item.kana),
+      toKatakana(item.kana),
+      ...related.filter((g) => g.includes(prompt)).flat(),
+    ].map(choiceKey),
+  )
+  const matchesPrompt = (text: string) => excluded.has(choiceKey(text))
+  function fill(items: Item[]) {
+    const groups: Item[][] = [[], [], []]
+    for (const i of items) {
+      groups[i.kind !== item.kind ? 2 : i.theme === item.theme ? 0 : 1].push(i)
+    }
+    for (const group of groups) {
+      for (const i of shuffled(group)) {
+        if (choices.size === quizSize) return
+        if (matchesPrompt(i.jp) || matchesPrompt(i.kana) || i.alternatives?.some(matchesPrompt)) continue
+        if (meanings(i.en).some((s) => senses.has(s))) continue
+        add(i.en)
+      }
     }
   }
-  return shuffled([item.en, ...(item.choices ?? [...distractors])])
+  if (choices.size < quizSize) fill(pool)
+  if (choices.size < quizSize) fill(starter.items)
+  return shuffled([...choices.values()])
 }

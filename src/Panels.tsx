@@ -9,8 +9,11 @@ import {
   Search,
   Upload,
   BookOpen,
+  Blocks,
+  MessagesSquare,
 } from 'lucide-react'
 import { Detail, skillIcons } from './Study'
+import { englishParts } from './assembly'
 import {
   exportData,
   identity,
@@ -20,6 +23,7 @@ import {
   report,
   skills,
   totals,
+  type Activity,
   type Item,
   type Pack,
   type Profile,
@@ -220,8 +224,115 @@ function SearchBox({ value, update }: { value: string; update: (s: string) => vo
     </label>
   )
 }
-const matches = (item: Pick<Item, 'jp' | 'kana' | 'en'>, q: string) =>
-  [item.jp, item.kana, item.en].join(' ').toLowerCase().includes(q.trim().toLowerCase())
+const matches = (item: Pick<Item, 'jp' | 'kana' | 'en' | 'pattern' | 'alternatives'>, q: string) =>
+  [item.jp, item.kana, item.en, item.pattern, ...(item.alternatives ?? [])]
+    .join(' ')
+    .toLowerCase()
+    .includes(q.trim().toLowerCase())
+
+function LibraryEntry({
+  item,
+  state,
+  practice,
+}: {
+  item: Item
+  state: State
+  practice: (activity: Activity) => void
+}) {
+  // Only mounted cards need voice listeners and randomized examples.
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className={item.jp.length > 6 ? 'longEntry' : undefined}>
+        <b lang="ja">{item.jp}</b>
+        <span>{item.en}</span>
+        <small>
+          {item.dialogue ? 'Dialogue' : item.kind === 'kanji' ? 'Kanji' : (item.pattern ?? item.theme)}
+        </small>
+        <ChevronDown />
+      </summary>
+      {open && (
+        <div className="expanded">
+          <Detail item={item} state={state} />
+          <div className="actions">
+            {item.dialogue ? (
+              <button className="outline" onClick={() => practice({ item, skill: 'Reading' })}>
+                <MessagesSquare /> Practice dialogue
+              </button>
+            ) : (
+              <button
+                className="outline"
+                onClick={() => practice({ item, skill: 'Reading', teach: true })}
+              >
+                <BookOpen /> Practice this
+              </button>
+            )}
+            {item.parts && (
+              <>
+                <button
+                  className="outline"
+                  onClick={() => practice({ item, skill: 'Grammar', buildIn: 'ja' })}
+                >
+                  Build in Japanese
+                </button>
+                {englishParts(item).length >= 2 && (
+                  <button
+                    className="outline"
+                    onClick={() => practice({ item, skill: 'Grammar', buildIn: 'en' })}
+                  >
+                    Build in English
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </details>
+  )
+}
+
+// Start an exercise without revealing the answer by opening a card first.
+function QuickPractice({ items, practice }: { items: Item[]; practice: (a: Activity) => void }) {
+  const conversations = items.filter((i) => i.dialogue)
+  const builds = items.filter((i) => i.parts)
+  const english = builds.filter((i) => englishParts(i).length >= 2)
+  function pick(pool: Item[]) {
+    return pool[Math.floor(Math.random() * pool.length)]
+  }
+  if (!conversations.length && !builds.length) return null
+  return (
+    <section aria-label="Quick practice">
+      <h2>Quick practice</h2>
+      <div className="quickPractice">
+        {!!conversations.length && (
+          <button
+            className="outline"
+            onClick={() => practice({ item: pick(conversations), skill: 'Reading' })}
+          >
+            <MessagesSquare /> Dialogue quiz
+          </button>
+        )}
+        {!!builds.length && (
+          <button
+            className="outline"
+            onClick={() => practice({ item: pick(builds), skill: 'Grammar', buildIn: 'ja' })}
+          >
+            <Blocks /> Build in Japanese
+          </button>
+        )}
+        {!!english.length && (
+          <button
+            className="outline"
+            onClick={() => practice({ item: pick(english), skill: 'Grammar', buildIn: 'en' })}
+          >
+            <Blocks /> Build in English
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
 
 export function Library({
   state,
@@ -234,16 +345,33 @@ export function Library({
   state: State
   sync: React.ReactNode
   items: Item[]
-  practice: (item: Item) => void
+  practice: (activity: Activity) => void
   save: Save
   busy: boolean
 }) {
   const [q, setQ] = useState(''),
     [topic, setTopic] = useState('')
+  const [kind, setKind] = useState('')
   const [pack, setPack] = useState<Pack>()
   const [limit, setLimit] = useState(40)
   const [message, setMessage] = useState('')
-  const filtered = items.filter((i) => (!topic || i.domain === topic) && matches(i, q))
+  const filtered = items.filter(
+    (i) =>
+      (!topic || i.domain === topic) &&
+      (!kind || (kind === 'dialogue' ? i.dialogue : i.kind === kind)) &&
+      matches(i, q),
+  )
+  const query = q.trim().toLowerCase()
+  if (query) {
+    // A long sentence mentioning the word may precede the card itself.
+    const exact = (i: Item) =>
+      i.jp === query || i.en.toLowerCase() === query
+        ? 3
+        : i.kana === query || i.pattern?.toLowerCase() === query
+          ? 2
+          : Number(i.alternatives?.includes(query) ?? false)
+    filtered.sort((a, b) => exact(b) - exact(a))
+  }
   useEffect(() => {
     // A long-running offline tab may predate the format of a newly downloaded pack.
     if (import.meta.env.PROD && navigator.onLine && navigator.serviceWorker?.controller)
@@ -273,8 +401,9 @@ export function Library({
   return (
     <main className="panel">
       <Intro title="Library">
-        Explore words, characters and sentence patterns from your learning packs.
+        Practice with a random question or browse the cards in your learning packs.
       </Intro>
+      <QuickPractice items={items} practice={practice} />
       <div className="rowHead">
         <h2>Learning packs</h2>
         <Picker onRead={read}>
@@ -304,6 +433,8 @@ export function Library({
                   setPack(undefined)
                   setQ('')
                   setTopic('')
+                  setKind('')
+                  setLimit(40)
                 }
               }}
             >
@@ -322,6 +453,7 @@ export function Library({
             <Layers />
             <div>
               <strong>{p.title}</strong>
+              {p.id === starter.id && <small>JLPT N5 practice and everyday Japanese</small>}
               <small>
                 {p.items.length} entries · v{p.version}
               </small>
@@ -341,7 +473,7 @@ export function Library({
           Browse entries <small>{filtered.length}</small>
         </h2>
       </div>
-      <div className="filterRow">
+      <div className="filterRow libraryFilters">
         <SearchBox
           value={q}
           update={(s) => {
@@ -349,6 +481,22 @@ export function Library({
             setQ(s)
           }}
         />
+        <select
+          aria-label="Filter by type"
+          value={kind}
+          onChange={(e) => {
+            setLimit(40)
+            setKind(e.target.value)
+          }}
+        >
+          <option value="">All types</option>
+          <option value="word">Words</option>
+          <option value="kana">Kana</option>
+          <option value="kanji">Kanji</option>
+          <option value="construction">Grammar</option>
+          <option value="phrase">Phrases</option>
+          <option value="dialogue">Dialogue</option>
+        </select>
         <select
           aria-label="Filter by domain"
           value={topic}
@@ -366,20 +514,7 @@ export function Library({
       <div className="list">
         {!filtered.length && <p>No matching entries.</p>}
         {filtered.slice(0, limit).map((i) => (
-          <details key={identity(i)}>
-            <summary>
-              <b lang="ja">{i.jp}</b>
-              <span>{i.en}</span>
-              <small>{i.theme}</small>
-              <ChevronDown />
-            </summary>
-            <div className="expanded">
-              <Detail item={i} state={state} />
-              <button className="outline" onClick={() => practice(i)}>
-                <BookOpen /> Practice this
-              </button>
-            </div>
-          </details>
+          <LibraryEntry key={identity(i)} item={i} state={state} practice={practice} />
         ))}
       </div>
       {filtered.length > limit && (

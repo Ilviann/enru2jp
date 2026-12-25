@@ -1,0 +1,182 @@
+import { toKatakana } from 'wanakana'
+import type { Item } from '../model'
+
+type Sound = [jp: string, romaji: string, example: string, translation: string, note?: string]
+
+const voiced: Sound[] = [
+  ['が', 'ga', 'がっこう', 'School'],
+  ['ぎ', 'gi', 'かぎ', 'Key'],
+  ['ぐ', 'gu', 'いりぐち', 'Entrance'],
+  ['げ', 'ge', 'げんき', 'Well and energetic'],
+  ['ご', 'go', 'ごはん', 'A meal'],
+  ['ざ', 'za', 'ざっし', 'Magazine'],
+  ['じ', 'ji', 'じかん', 'Time'],
+  ['ず', 'zu', 'みず', 'Water'],
+  ['ぜ', 'ze', 'かぜ', 'Wind'],
+  ['ぞ', 'zo', 'かぞく', 'Family'],
+  ['だ', 'da', 'だれ', 'Who'],
+  [
+    'ぢ',
+    'ji',
+    'はなぢ',
+    'Nosebleed',
+    'Usually pronounced like じ. Type di to get ぢ. In 鼻血, ち becomes ぢ.',
+  ],
+  [
+    'づ',
+    'zu',
+    'つづく',
+    'To continue',
+    'Usually pronounced like ず. Type du to get づ. Listen for both sounds in つづく.',
+  ],
+  ['で', 'de', 'でんしゃ', 'Train'],
+  ['ど', 'do', 'どこ', 'Where'],
+  ['ば', 'ba', 'かばん', 'Bag'],
+  ['び', 'bi', 'えび', 'Shrimp'],
+  ['ぶ', 'bu', 'ぶた', 'Pig'],
+  ['べ', 'be', 'たべる', 'To eat'],
+  ['ぼ', 'bo', 'ぼうし', 'Hat'],
+  ['ぱ', 'pa', 'ぱん', 'Bread'],
+  ['ぴ', 'pi', 'えんぴつ', 'Pencil'],
+  ['ぷ', 'pu', 'きっぷ', 'Ticket'],
+  ['ぺ', 'pe', 'ぺん', 'Pen'],
+  ['ぽ', 'po', 'さんぽ', 'A walk'],
+]
+
+const joined: Sound[] = [
+  ['きゃ', 'kya', 'きゃく', 'Guest'],
+  ['きゅ', 'kyu', 'きゅう', 'Nine'],
+  ['きょ', 'kyo', 'きょう', 'Today'],
+  ['しゃ', 'sha', 'しゃしん', 'Photo'],
+  ['しゅ', 'shu', 'しゅくだい', 'Homework'],
+  ['しょ', 'sho', 'じしょ', 'Dictionary'],
+  ['ちゃ', 'cha', 'おちゃ', 'Tea'],
+  ['ちゅ', 'chu', 'ちゅうごく', 'China'],
+  ['ちょ', 'cho', 'ちょっと', 'A little'],
+  ['にゃ', 'nya', 'にゃあ', 'A cat’s meow'],
+  ['にゅ', 'nyu', 'ぎゅうにゅう', 'Milk'],
+  ['にょ', 'nyo', 'にょきにょき', 'Sprouting up'],
+  ['ひゃ', 'hya', 'ひゃく', 'One hundred'],
+  ['ひゅ', 'hyu', 'ひゅうひゅう', 'The sound of whistling wind'],
+  ['ひょ', 'hyo', 'ひょう', 'Chart'],
+  ['みゃ', 'mya', 'みゃく', 'Pulse'],
+  ['みゅ', 'myu', 'みゅーじっく', 'Music'],
+  ['みょ', 'myo', 'みょうじ', 'Family name'],
+  ['りゃ', 'rya', 'りゃく', 'Abbreviation'],
+  ['りゅ', 'ryu', 'りゅう', 'Dragon'],
+  ['りょ', 'ryo', 'りょこう', 'Travel'],
+  ['ぎゃ', 'gya', 'ぎゃく', 'Reverse'],
+  ['ぎゅ', 'gyu', 'ぎゅうにく', 'Beef'],
+  ['ぎょ', 'gyo', 'きんぎょ', 'Goldfish'],
+  ['じゃ', 'ja', 'じゃあ', 'Well then'],
+  ['じゅ', 'ju', 'じゅぎょう', 'Class'],
+  ['じょ', 'jo', 'じょうず', 'Skillful'],
+  ['びゃ', 'bya', 'さんびゃく', 'Three hundred'],
+  ['びゅ', 'byu', 'びゅうびゅう', 'The sound of gusts'],
+  ['びょ', 'byo', 'びょういん', 'Hospital'],
+  ['ぴゃ', 'pya', 'ろっぴゃく', 'Six hundred'],
+  ['ぴゅ', 'pyu', 'こんぴゅーたー', 'Computer'],
+  ['ぴょ', 'pyo', 'ぴょん', 'A little hop'],
+]
+
+const small: Sound[] = [
+  [
+    'っ',
+    'Small tsu',
+    'きって',
+    'Postage stamp',
+    'Hold the next consonant for an extra beat. Compare きて (come) and きって (stamp).',
+  ],
+  ['ゃ', 'Small ya', 'おちゃ', 'Tea'],
+  ['ゅ', 'Small yu', 'きゅう', 'Nine'],
+  ['ょ', 'Small yo', 'しょくどう', 'Dining hall'],
+  ['ぁ', 'Small a', 'ふぁ', 'The sound fa'],
+  ['ぃ', 'Small i', 'ふぃ', 'The sound fi'],
+  ['ぅ', 'Small u', 'とぅ', 'The sound tu'],
+  ['ぇ', 'Small e', 'ふぇ', 'The sound fe'],
+  ['ぉ', 'Small o', 'ふぉ', 'The sound fo'],
+]
+
+const borrowed: Sound[] = [
+  [
+    'ー',
+    'Long vowel',
+    'コーヒー',
+    'Coffee',
+    'The long mark extends the previous vowel by one beat. Say both long vowels in コーヒー.',
+  ],
+  ['ファ', 'fa', 'ファイル', 'File'],
+  ['フィ', 'fi', 'フィルム', 'Film'],
+  ['フェ', 'fe', 'カフェ', 'Cafe'],
+  ['フォ', 'fo', 'フォーク', 'Fork'],
+  ['ティ', 'ti', 'パーティー', 'Party'],
+  ['ディ', 'di', 'ディスク', 'Disc'],
+  ['トゥ', 'tu', 'トゥール', 'Tours (city)'],
+  ['ドゥ', 'du', 'ドゥオーモ', 'Cathedral in Italian'],
+  ['ウィ', 'wi', 'ウィンドウ', 'Window'],
+  ['ウェ', 'we', 'ウェブ', 'Web'],
+  ['ウォ', 'wo', 'ウォーター', 'Water'],
+  ['シェ', 'she', 'シェフ', 'Chef'],
+  ['ジェ', 'je', 'ジェット', 'Jet'],
+  ['チェ', 'che', 'チェック', 'Check'],
+  ['ツァ', 'tsa', 'モーツァルト', 'Mozart'],
+  ['ツィ', 'tsi', 'ツィーター', 'Tweeter speaker'],
+  ['ツェ', 'tse', 'フィレンツェ', 'Florence'],
+  ['ツォ', 'tso', 'カンツォーネ', 'Italian song'],
+  [
+    'ヴ',
+    'vu',
+    'ヴァイオリン',
+    'Violin',
+    'Two marks on ウ represent a borrowed v sound. Many speakers use a b sound instead.',
+  ],
+  ['ヴァ', 'va', 'ヴァイオリン', 'Violin'],
+  ['ヴィ', 'vi', 'ヴィラ', 'Villa'],
+  ['ヴェ', 've', 'ヴェネツィア', 'Venice'],
+  ['ヴォ', 'vo', 'ヴォーカル', 'Vocals'],
+]
+
+function cards(rows: Sound[], theme: string, explanation: string, katakanaOnly = false): Item[] {
+  return rows.flatMap(([symbol, en, sample, translation, note]) =>
+    (katakanaOnly ? [symbol] : [symbol, toKatakana(symbol)]).map((jp) => ({
+      kind: 'kana' as const,
+      domain: 'Kana',
+      theme,
+      jp,
+      kana: jp,
+      en,
+      example: jp === symbol ? sample : toKatakana(sample),
+      translation,
+      note: note ?? explanation,
+    })),
+  )
+}
+
+export const moreKana = [
+  ...cards(
+    voiced.slice(0, 20),
+    'Voiced kana',
+    'The two short marks are called dakuten. They turn k into g, s into z, t into d, or h into b.',
+  ),
+  ...cards(
+    voiced.slice(20),
+    'P sounds',
+    'The small circle is called handakuten. It turns a kana from the h row into a p sound.',
+  ),
+  ...cards(
+    joined,
+    'Combined sounds',
+    'Read the two kana together in one beat. The smaller second character changes the vowel and the glide.',
+  ),
+  ...cards(
+    small,
+    'Small kana',
+    'Look at the size. This small kana combines with the one before it to form a single sound. Small vowels are especially common in katakana loanwords.',
+  ),
+  ...cards(
+    borrowed,
+    'Loanword sounds',
+    'Read these katakana together as one beat. The small vowel helps represent a sound borrowed from another language.',
+    true,
+  ),
+]

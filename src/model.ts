@@ -25,9 +25,27 @@ const extraExample = exampleSchema.safeExtend({
   requires: z.array(requirementSchema).min(1).max(12).optional(),
 })
 export type UsageExample = z.infer<typeof extraExample>
+export const quizSize = 6
+export function choiceKey(value: string) {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[‘’]/gu, "'")
+    .replace(/[\s。、,.?!]+/gu, '')
+}
+const dialogueSchema = exampleSchema.safeExtend({
+  situation: text,
+  continuation: z.boolean().optional(),
+  choices: z.array(label).length(quizSize - 1),
+})
 const itemSchema = exampleSchema
   .safeExtend({
     ...entryKey,
+    jpReadings: z
+      .array(label.regex(/^[ぁ-ゖァ-ヺー]+$/u))
+      .min(1)
+      .max(48)
+      .optional(),
     en: label,
     domain: label,
     theme: label,
@@ -36,9 +54,24 @@ const itemSchema = exampleSchema
     pattern: label.optional(),
     parts: z.array(label).min(2).max(12).optional(),
     alternatives: z.array(label).max(20).optional(),
-    choices: z.array(label).min(2).max(3).optional(),
+    choices: z
+      .array(label)
+      .min(2)
+      .max(quizSize - 1)
+      .optional(),
+    dialogue: dialogueSchema.optional(),
   })
   .superRefine((item, ctx) => {
+    if (item.jpReadings) {
+      let n = 0
+      const kana = item.jp.replace(/\p{Script=Han}+/gu, () => item.jpReadings![n++] ?? '')
+      if (n !== item.jpReadings.length || kana !== item.kana)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['jpReadings'],
+          message: 'The readings must match the Japanese text and its kana.',
+        })
+    }
     if (item.examples) {
       const sentences = [item, ...item.examples].map((e) => e.example.normalize())
       if (new Set(sentences).size !== sentences.length)
@@ -46,10 +79,40 @@ const itemSchema = exampleSchema
     }
     if (item.parts && item.parts.join('') !== item.jp)
       ctx.addIssue({ code: 'custom', message: 'Sentence parts must form the Japanese text.' })
+    // Older packs allowed capitalization and punctuation variants. Deduplicate
+    // those when filling the quiz, keeping existing packs importable.
     if (item.choices && new Set([...item.choices, item.en]).size !== item.choices.length + 1)
-      ctx.addIssue({ code: 'custom', message: 'Answer choices must be distinct.' })
+      ctx.addIssue({ code: 'custom', path: ['choices'], message: 'Answer choices must be distinct.' })
+    if (item.dialogue) {
+      const { choices } = item.dialogue
+      const keys = [item.jp, ...choices].map(choiceKey)
+      if (
+        keys.includes('') ||
+        new Set(keys).size !== keys.length ||
+        choices.some((c) => accepts(item, c))
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['dialogue', 'choices'],
+          message: 'Replies must be distinct and exclude accepted answers.',
+        })
+    }
   })
 export type Item = z.infer<typeof itemSchema>
+
+// Kana between kanji groups can also occur inside a reading (映画が好き).
+// Use the author's boundaries for these prompts. Older packs can show one
+// reading above the whole phrase without guessing a split.
+export function readingParts({ jp, kana, jpReadings }: Pick<Item, 'jp' | 'kana' | 'jpReadings'>) {
+  const chunks = jp.split(/(\p{Script=Han}+)/gu)
+  let readings = jpReadings
+  if (!readings && chunks.length === 3 && kana.startsWith(chunks[0]) && kana.endsWith(chunks[2])) {
+    const reading = kana.slice(chunks[0].length, kana.length - chunks[2].length)
+    if (reading) readings = [reading]
+  }
+  if (!readings) return [{ text: jp, reading: kana }]
+  return chunks.map((text, i) => ({ text, reading: i % 2 ? readings[(i - 1) / 2] : undefined }))
+}
 // Only the assembled library needs provenance. Progress and pack files stay portable.
 export type LibraryItem = Item & { sourcePack?: string }
 export const identity = (item: Pick<Summary, 'kind' | 'jp' | 'kana'>) =>
@@ -273,7 +336,7 @@ export function accepts(item: Item, answer: string) {
   )
 }
 
-export type Activity = { item: LibraryItem; skill: Skill; teach?: boolean }
+export type Activity = { item: LibraryItem; skill: Skill; teach?: boolean; buildIn?: 'ja' | 'en' }
 export function allowed(mode: Mode, voice: boolean, skill: Skill) {
   if (skill === 'Speaking') return mode === 'Normal'
   if (skill === 'Listening') return mode !== 'Silent' && voice

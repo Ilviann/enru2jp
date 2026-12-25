@@ -30,12 +30,12 @@ const second = new Date('2026-03-02T10:00:00Z')
 const reading = record(new Map(), station, 'Reading', 'independent', first)
 const listening = record(new Map(), station, 'Listening', 'assisted', second)
 test('starter content and placement have unambiguous options', () => {
-  assert.equal(starter.items.length, 150)
+  assert.equal(starter.version, 3)
   assert.equal(placement.length, 6)
   assert.equal(placement.every(Boolean), true)
   for (const entry of starter.items) {
     const choices = answers(entry, starter.items)
-    assert.equal(new Set(choices).size, 4)
+    assert.equal(new Set(choices).size, 6)
     assert.ok(choices.includes(entry.en))
     if (entry.parts) assert.equal(entry.parts.join(''), entry.jp)
     assert.ok(accepts(entry, entry.jp))
@@ -207,7 +207,10 @@ test('pack validation, update and independent progress', () => {
     items: [{ ...station, note: 'Updated example' }],
   })
   assert.equal(changed.packs.length, 1)
-  assert.equal(library(changed.packs).find((i) => i.jp === '駅')!.note, 'Updated example')
+  const stations = library(changed.packs).filter((i) => i.jp === '駅')
+  assert.equal(stations.length, 2)
+  assert.equal(stations.find((i) => i.kind === 'word')!.note, 'Updated example')
+  assert.equal(stations.find((i) => i.kind === 'kanji')!.sourcePack, starter.id)
   assert.deepEqual(changed.profile, reading)
 })
 test('ordinary study introduces each pack before finishing the starter, across reloads and modes', () => {

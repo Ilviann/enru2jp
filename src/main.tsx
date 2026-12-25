@@ -235,7 +235,7 @@ function App() {
             save={save}
             busy={saving}
             items={items}
-            practice={(item) => start({ item, skill: 'Reading', teach: true })}
+            practice={start}
           />
         ) : page === 'Data' ? (
           <DataPanel state={state} save={save} busy={saving} />

@@ -275,7 +275,7 @@ function PackChoices({
                     </small>
                     {difference && (
                       <span className="difference">
-                        {Array.isArray(value) ? JSON.stringify(value) : (value ?? 'Missing')}
+                        {typeof value === 'object' ? JSON.stringify(value) : (value ?? 'Missing')}
                       </span>
                     )}
                   </span>

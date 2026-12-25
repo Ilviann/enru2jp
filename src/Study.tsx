@@ -13,13 +13,18 @@ import {
   Mic,
   PenLine,
   Blocks,
+  MessagesSquare,
 } from 'lucide-react'
 import { toHiragana } from 'wanakana'
 import { placement, answers, shuffled } from './content'
+import { assembly } from './assembly'
 import {
   accepts,
   examplePools,
   identity,
+  personal,
+  readingParts,
+  totals,
   type Item,
   type Result,
   type Activity,
@@ -43,7 +48,7 @@ export function Word({
   hide = false,
   onHint,
 }: {
-  item: Pick<Item, 'kind' | 'jp' | 'kana'>
+  item: Pick<Item, 'kind' | 'jp' | 'kana' | 'jpReadings'>
   state: State
   hide?: boolean
   onHint?: () => void
@@ -53,9 +58,12 @@ export function Word({
   const [toggle, setToggle] = useState(false)
   const show = toggle ? !auto : auto
   if (item.jp === item.kana) return <span lang="ja">{item.jp}</span>
+  const parts = readingParts(item)
+  // A single, unsegmented ruby box in a legacy pack can be wider than a phone.
+  const separateLine = parts.some((p) => p.reading && (p.text.length > 7 || p.reading.length > 14))
   return (
     <button
-      className="word"
+      className={separateLine ? 'word stacked' : 'word'}
       lang="ja"
       aria-label={(show ? 'Hide' : 'Show') + ' reading for ' + item.jp}
       onClick={() => {
@@ -63,14 +71,61 @@ export function Word({
         setToggle(!toggle)
       }}
     >
-      <ruby>
-        {item.jp}
-        <rt style={{ visibility: show ? 'visible' : 'hidden' }}>{item.kana}</rt>
-      </ruby>
+      {separateLine ? (
+        <>
+          <span style={{ visibility: show ? 'visible' : 'hidden' }}>{item.kana}</span>
+          {item.jp}
+        </>
+      ) : (
+        parts.map(({ text, reading }, i) =>
+          reading ? (
+            <ruby key={i}>
+              {text}
+              <rt style={{ visibility: show ? 'visible' : 'hidden' }}>{reading}</rt>
+            </ruby>
+          ) : (
+            text
+          ),
+        )
+      )}
     </button>
   )
 }
 
+function Sentence({
+  item,
+  state,
+  translate = true,
+}: {
+  item: UsageExample
+  state: State
+  translate?: boolean
+}) {
+  return (
+    <div className="sentence">
+      <div>
+        <div lang="ja">
+          {item.example.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
+            if (i % 2 === 0 || !item.readings) return jp
+            const kana = item.readings[(i - 1) / 2]
+            const candidate = { kind: 'word' as const, jp, kana }
+            return (
+              <Word
+                key={i}
+                item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
+                state={state}
+              />
+            )
+          })}
+        </div>
+        {translate && <span>{item.translation}</span>}
+      </div>
+      {state.mode !== 'Silent' && (
+        <AudioButton text={item.example} label={'Play sentence: ' + item.example} />
+      )}
+    </div>
+  )
+}
 function Example({
   options,
   state,
@@ -88,21 +143,7 @@ function Example({
     <div className="example">
       {advanced && <small>In context</small>}
       <div aria-live={options.length > 1 ? 'polite' : undefined} aria-atomic="true">
-        <div lang="ja" key={item.example}>
-          {item.example.split(/(\p{Script=Han}+)/gu).map((jp, i) => {
-            if (i % 2 === 0 || !item.readings) return jp
-            const kana = item.readings[(i - 1) / 2]
-            const candidate = { kind: 'word' as const, jp, kana }
-            return (
-              <Word
-                key={i}
-                item={state.profile.has(identity(candidate)) ? candidate : { kind: 'kanji', jp, kana }}
-                state={state}
-              />
-            )
-          })}
-        </div>
-        <span>{item.translation}</span>
+        <Sentence key={item.example} item={item} state={state} />
       </div>
       {options.length > 1 && (
         <button className="textBtn" onClick={() => setIndex((i) => (i + 1) % options.length)}>
@@ -123,16 +164,34 @@ function Examples({ item, state, single = false }: { item: Item; state: State; s
   )
 }
 const pronounce = (item: Item) => (item.kind === 'kanji' || item.kind === 'word' ? item.kana : item.jp)
+function Dialogue({
+  line,
+  state,
+  translate,
+}: {
+  line: NonNullable<Item['dialogue']>
+  state: State
+  translate: boolean
+}) {
+  return (
+    <div className="dialogue">
+      <p>{line.situation}</p>
+      <Sentence item={line} state={state} translate={translate} />
+    </div>
+  )
+}
 export function Detail({ item, state }: { item: Item; state: State }) {
   return (
     <div className="detail">
-      <div className="jp">
+      {item.dialogue && <Dialogue line={item.dialogue} state={state} translate />}
+      <div className={item.jp.length > 6 ? 'jp long' : 'jp'}>
         <Word item={item} state={state} />
       </div>
       <div className="definition">
         {item.en} {state.mode !== 'Silent' && <AudioButton text={pronounce(item)} />}
       </div>
       <p>{item.note}</p>
+      {item.pattern && <small className="pattern">{item.pattern}</small>}
       <Examples item={item} state={state} />
     </div>
   )
@@ -150,8 +209,20 @@ type Props = {
 export function Study({ activity, state, items, assessing, busy, onSave, next, exit }: Props) {
   const { item, skill } = activity
   const [teaching, setTeaching] = useState(!!activity.teach)
-  const [choices] = useState(() => answers(item, items))
-  const [tiles] = useState(() => shuffled(item.parts ?? []))
+  const dialogue = skill === 'Reading' && !assessing ? item.dialogue : undefined
+  const [choices] = useState(() =>
+    dialogue
+      ? shuffled([item.jp, ...dialogue.choices])
+      : skill === 'Reading' || skill === 'Listening'
+        ? answers(item, items)
+        : [],
+  )
+  const [build] = useState(() => {
+    if (skill !== 'Grammar') return
+    const direction =
+      activity.buildIn ?? (totals(personal(state.profile), 'Grammar').attempts % 2 ? 'en' : 'ja')
+    return assembly(item, items, direction)
+  })
   const [used, setUsed] = useState<number[]>([])
   const [input, setInput] = useState('')
   const [romaji, setRomaji] = useState(true)
@@ -161,7 +232,10 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   const [result, setResult] = useState<Result>()
   const counter = useRef(state.placementStep + 1)
   const feedback = useRef<HTMLDivElement>(null)
-  const Icon = skillIcons[skill]
+  const checkTiles = useRef<HTMLDivElement>(null)
+  const retry = useRef<HTMLDivElement>(null)
+  const clue = useRef<HTMLParagraphElement>(null)
+  const Icon = dialogue ? MessagesSquare : skillIcons[skill]
   const stat = state.profile.get(identity(item))?.skills[skill]
   const firstTry = !stat || stat.score < 0.65
   const reading = skill === 'Reading',
@@ -169,13 +243,19 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
     speaking = skill === 'Speaking'
   const typed = romaji ? toHiragana(input) : input
   const prompts = {
-    Reading: item.kind === 'kana' ? 'Which sound is this?' : 'What does this mean?',
+    Reading: dialogue?.continuation
+      ? 'What would you say next?'
+      : dialogue
+        ? 'Which reply fits?'
+        : item.kind === 'kana'
+          ? 'How do you read this?'
+          : 'What does this mean?',
     Listening: 'What do you hear?',
     Speaking: 'Say this in Japanese',
-    Recall: 'Type this in Japanese',
-    Grammar: 'Build the sentence',
+    Recall: item.kind === 'kanji' ? 'Type the kanji or a reading' : 'Type this in Japanese',
+    Grammar: build?.lang === 'en' ? 'Build the sentence in English' : 'Build the sentence in Japanese',
   }
-  const answer = reading || listening ? item.en : item.jp
+  const answer = dialogue ? item.jp : item.en
   const finalCheck = assessing && counter.current === placement.length
   const supported = hint || !!mistake
   const followup =
@@ -183,17 +263,27 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
   useEffect(() => {
     if (result) feedback.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [result])
+  useEffect(() => {
+    if (build && used.length === build.solution.length)
+      checkTiles.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [build, used.length])
+  useEffect(() => {
+    // On a phone the tile bank or the six options can fill the screen.
+    // Bring a new message above them back into view.
+    const message = retry.current ?? clue.current
+    message?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [mistake, hint])
   async function finish(r: Result) {
     if (result || busy) return
     if (await onSave(r)) setResult(r)
   }
   function check(value: string) {
-    const correct =
-      reading || listening
+    const correct = build
+      ? used.length === build.solution.length &&
+        used.every((i, n) => build.tiles[i] === build.solution[n])
+      : reading || listening
         ? value === answer
-        : skill === 'Grammar'
-          ? value === item.jp
-          : accepts(item, value)
+        : accepts(item, value)
     if (correct) void finish(supported ? 'assisted' : 'independent')
     else if (!mistake && !assessing) {
       setMistake(value)
@@ -235,7 +325,7 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
           </div>
         )}
         <div className="eyebrow">
-          <Icon size={16} /> {teaching ? 'Mini-lesson' : skill}
+          <Icon size={16} /> {teaching ? 'Mini-lesson' : dialogue ? 'Dialogue' : skill}
         </div>
         {teaching ? (
           <>
@@ -247,8 +337,10 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
         ) : (
           <>
             <h1>{prompts[skill]}</h1>
-            {reading ? (
-              <div className="jp">
+            {dialogue ? (
+              <Dialogue line={dialogue} state={state} translate={!!result || hint} />
+            ) : reading || build?.lang === 'en' ? (
+              <div className={item.jp.length > 6 ? 'jp long' : 'jp'}>
                 <Word item={item} state={state} hide={assessing} onHint={() => setHint(true)} />
               </div>
             ) : listening ? (
@@ -264,22 +356,24 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                   </p>
                 ) : null}
                 {!!mistake && (
-                  <div className="retry" role="status">
+                  <div className="retry" role="status" ref={retry}>
                     Not quite. Give it one more try.
                   </div>
                 )}
                 {hint && !assessing && (
-                  <p className="hint">
+                  <p className="hint" ref={clue}>
                     <Lightbulb />{' '}
-                    {firstTry
+                    {dialogue
                       ? item.note
-                      : skill === 'Recall'
-                        ? 'The reading begins with ' + item.kana[0] + '…'
-                        : item.example + ' · ' + item.translation}
+                      : firstTry
+                        ? item.note
+                        : skill === 'Recall'
+                          ? 'The reading begins with ' + item.kana[0] + '…'
+                          : item.example + ' · ' + item.translation}
                   </p>
                 )}
                 {(reading || listening) && (
-                  <div className="choices">
+                  <div className="choices" lang={dialogue ? 'ja' : 'en'}>
                     {choices.map((c) => (
                       <button key={c} disabled={busy || mistake === c} onClick={() => check(c)}>
                         {c}
@@ -338,20 +432,36 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                     </button>
                   </form>
                 )}
-                {skill === 'Grammar' && (
+                {build && (
                   <>
-                    <div className="tiles target" lang="ja">
+                    <div
+                      className="tiles target"
+                      role="group"
+                      aria-label="Your sentence"
+                      lang={build.lang}
+                    >
                       {used.map((i) => (
-                        <button key={i} onClick={() => setUsed(used.filter((n) => n !== i))}>
-                          {tiles[i]}
+                        <button
+                          key={i}
+                          disabled={busy}
+                          onClick={() => setUsed(used.filter((n) => n !== i))}
+                        >
+                          {build.tiles[i]}
                         </button>
                       ))}
-                      {!used.length && <span lang="en">Tap the words in order</span>}
+                      {!used.length && (
+                        <span lang="en">Choose {build.solution.length} tiles in order</span>
+                      )}
+                      {!!used.length && (
+                        <small lang="en" aria-live="polite">
+                          {used.length} / {build.solution.length}
+                        </small>
+                      )}
                     </div>
-                    <div className="tiles" lang="ja">
-                      {tiles.map((t, i) => (
+                    <div className="tiles" role="group" aria-label="Available tiles" lang={build.lang}>
+                      {build.tiles.map((t, i) => (
                         <button
-                          disabled={used.includes(i)}
+                          disabled={busy || used.includes(i) || used.length === build.solution.length}
                           key={i}
                           onClick={() => setUsed([...used, i])}
                         >
@@ -359,14 +469,21 @@ export function Study({ activity, state, items, assessing, busy, onSave, next, e
                         </button>
                       ))}
                     </div>
-                    <div className="actions">
-                      <button className="circle" aria-label="Clear words" onClick={() => setUsed([])}>
+                    <div ref={checkTiles} className="actions checkTiles">
+                      <button
+                        className="circle"
+                        disabled={busy || !used.length}
+                        aria-label="Clear words"
+                        onClick={() => setUsed([])}
+                      >
                         <RotateCcw />
                       </button>
                       <button
                         className="primary"
-                        disabled={busy || used.length !== tiles.length}
-                        onClick={() => check(used.map((i) => tiles[i]).join(''))}
+                        disabled={busy || used.length !== build.solution.length}
+                        onClick={() =>
+                          check(used.map((i) => build.tiles[i]).join(build.lang === 'en' ? ' ' : ''))
+                        }
                       >
                         Check answer <ArrowRight />
                       </button>
