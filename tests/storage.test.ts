@@ -46,7 +46,7 @@ test('one-store migration preserves all summaries, pack precedence, settings, pl
   old.close()
   const db = storage(scope)
   const current = await db.read()
-  assert.deepEqual(current, { ...legacy, target: 'N5' })
+  assert.deepEqual(current, { ...legacy, target: 'N5', showFurigana: true, textToSpeech: true })
   assert.deepEqual(parseData(exportData(current.profile)), profile)
   assert.equal(library(current.packs).find((i) => identity(i) === key)!.note, 'a')
   const migrated = await openDB(name, 2)
@@ -87,7 +87,33 @@ test('an aborted migration keeps the original database usable and can be retried
   assert.deepEqual([...restored.objectStoreNames], ['local'])
   assert.deepEqual(await restored.get('local', 'state'), legacy)
   restored.close()
-  assert.deepEqual(await storage(scope).read(), { ...legacy, target: 'N5' })
+  assert.deepEqual(await storage(scope).read(), {
+    ...legacy,
+    target: 'N5',
+    showFurigana: true,
+    textToSpeech: true,
+  })
+})
+
+test('existing version 2 settings get both defaults and save local speech and reading preferences separately', async () => {
+  const scope = 'reading-settings'
+  const first = storage(scope)
+  await first.read()
+  const old = await openDB('japanese-tutor:' + scope, 2)
+  await old.put('local', { mode: 'Headphones', target: 'N4', drive }, 'settings')
+  old.close()
+  const db = storage(scope)
+  const state = await db.read()
+  assert.deepEqual(state, { ...initial(), mode: 'Headphones', target: 'N4', drive })
+  const silent = await db.update(0, (s) => ({ ...s, textToSpeech: false }))
+  assert.deepEqual(await storage(scope).read(), silent)
+  const both = await db.update(silent.revision, (s) => ({ ...s, showFurigana: false }))
+  assert.deepEqual(await storage(scope).read(), both)
+  const saved = await db.update(both.revision, (s) => imported(s, profile, true))
+  assert.equal(saved.textToSpeech, false)
+  assert.equal(saved.showFurigana, false)
+  assert.deepEqual(saved.drive, drive)
+  assert.doesNotMatch(JSON.stringify(exportData(saved.profile)), /textToSpeech|showFurigana/)
 })
 
 test('practice writes only changed proficiency rows and session metadata, independent of pack size', async (t) => {

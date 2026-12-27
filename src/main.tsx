@@ -15,20 +15,26 @@ import {
   CloudCheck,
   RefreshCw,
   Sunrise,
+  Brain,
 } from 'lucide-react'
 import { choose, modes, identity, type Activity, type Mode } from './model'
 import { placement, catalog, preparePractice } from './content'
+import { vary } from './generation'
 import { practiced, storage, type State } from './store'
-import { DataPanel, Library, Overview, Progress, Target, type Save } from './Panels'
+import { DataPanel, Library, Overview, Progress, StudyOptions, Target, type Save } from './Panels'
 import { Options, SyncControl } from './SyncControls'
 import { Study } from './Study'
+import { JapaneseProvider } from './Japanese'
 import { ContextStudy } from './ContextStudy'
+import { MemoryCheck } from './MemoryCheck'
 import { stopPlayback, useVoice, VoiceContext } from './audio'
 import { version } from '../package.json'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/lora'
 import './style.css'
 import './curriculum.css'
+import './japanese.css'
+import './memory.css'
 
 const pages = {
   Study: House,
@@ -133,6 +139,7 @@ function Nav({ page, navigate }: { page: Page; navigate: (p: Page) => void }) {
 function App() {
   const [state, setState] = useState<State>()
   const [page, setPage] = useState<Page>('Study')
+  const [memory, setMemory] = useState(false)
   const [current, setCurrent] = useState<{ activity: Activity; assessing: boolean; index: number }>()
   const [error, setError] = useState('')
   const [db] = useState(() =>
@@ -145,7 +152,8 @@ function App() {
   const [done, setDone] = useState(false)
   const [recent, setRecent] = useState<string[]>([])
   const [index, setIndex] = useState(0)
-  const voice = useVoice()
+  const deviceVoice = useVoice()
+  const voice = state?.textToSpeech && state.mode !== 'Silent' ? deviceVoice : undefined
   const items = useMemo(() => catalog(state?.packs ?? []), [state?.packs])
   const throughTarget = useMemo(
     () => preparePractice(items, state?.target ?? 'N5'),
@@ -195,6 +203,7 @@ function App() {
   }
   function navigate(p: Page) {
     stopPlayback()
+    setMemory(false)
     setCurrent(undefined)
     setDone(false)
     setPage(p)
@@ -208,7 +217,7 @@ function App() {
     goTop()
   }
   const recommend = () =>
-    start(choose(pool, state.profile, state.mode, !!voice, recent, Date.now(), state.target))
+    start(vary(choose(pool, state.profile, state.mode, !!voice, recent, Date.now(), state.target)))
   const begin = () =>
     ready ? recommend() : start({ item: placement[state.placementStep], skill: 'Reading' }, true)
   const next = (override?: Activity) => {
@@ -239,129 +248,157 @@ function App() {
           {error}
         </div>
       )}
-      <VoiceContext.Provider value={state.mode === 'Silent' ? undefined : voice}>
-        <div className="wrap body">
-          {current ? (
-            <Lesson
-              key={current.index}
-              {...current}
-              state={state}
-              items={pool}
-              voice={!!voice}
-              busy={saving}
-              onSave={(result) =>
-                save((s) =>
-                  practiced(s, current.activity.item, current.activity.skill, result, current.assessing),
-                )
-              }
-              next={next}
-              exit={() => navigate('Study')}
-            />
-          ) : page === 'Progress' ? (
-            <Progress state={state} items={items} sync={sync('progress')} />
-          ) : page === 'Library' ? (
-            <Library
-              state={state}
-              sync={sync('packs')}
-              save={save}
-              busy={saving}
-              items={items}
-              pool={pool}
-              voice={!!voice}
-              practice={start}
-            />
-          ) : page === 'Data' ? (
-            <DataPanel state={state} save={save} busy={saving} />
-          ) : page === 'Options' ? (
-            <Options settings={state.drive} save={save}>
-              <Target state={state} save={save} items={items} busy={saving} />
-            </Options>
-          ) : (
-            <main className="home">
-              <section className="hero">
-                <div className="landscape" aria-hidden="true" />
-                <div className="heroText">
-                  <div className="eyebrow">
-                    <Sunrise />
-                    {ready ? (done ? 'Placement complete' : 'Daily practice') : 'Placement check'}
+      <VoiceContext.Provider value={voice}>
+        <JapaneseProvider items={items} show={state.showFurigana}>
+          <div className="wrap body">
+            {current ? (
+              <Lesson
+                key={current.index}
+                {...current}
+                state={state}
+                items={pool}
+                voice={!!voice}
+                busy={saving}
+                onSave={(result) =>
+                  save((s) =>
+                    practiced(
+                      s,
+                      current.activity.item,
+                      current.activity.skill,
+                      result,
+                      current.assessing,
+                    ),
+                  )
+                }
+                next={next}
+                exit={() => navigate('Study')}
+              />
+            ) : memory ? (
+              <MemoryCheck
+                state={state}
+                pool={pool}
+                save={save}
+                busy={saving}
+                exit={() => navigate('Study')}
+              />
+            ) : page === 'Progress' ? (
+              <Progress state={state} items={items} sync={sync('progress')} />
+            ) : page === 'Library' ? (
+              <Library
+                state={state}
+                sync={sync('packs')}
+                save={save}
+                busy={saving}
+                items={items}
+                pool={pool}
+                voice={!!voice}
+                practice={start}
+              />
+            ) : page === 'Data' ? (
+              <DataPanel state={state} save={save} busy={saving} />
+            ) : page === 'Options' ? (
+              <Options settings={state.drive} save={save}>
+                <StudyOptions state={state} save={save} busy={saving} deviceVoice={deviceVoice} />
+                <Target state={state} save={save} items={items} busy={saving} />
+              </Options>
+            ) : (
+              <main className="home">
+                <section className="hero">
+                  <div className="landscape" aria-hidden="true" />
+                  <div className="heroText">
+                    <div className="eyebrow">
+                      <Sunrise />
+                      {ready ? (done ? 'Placement complete' : 'Daily practice') : 'Placement check'}
+                    </div>
+                    <h1>
+                      {title}
+                      <em>{ready ? '?' : '.'}</em>
+                    </h1>
+                    <p>
+                      {ready
+                        ? done
+                          ? 'Your first results are below. Continue with practice tailored to you.'
+                          : 'One exercise or a whole session. Go at your own pace.'
+                        : started
+                          ? state.placementStep +
+                            ' of ' +
+                            placement.length +
+                            ' questions complete. Your answers are saved.'
+                          : 'Six quick questions to tailor your Japanese practice to what you already know.'}
+                    </p>
+                    <div className="actions">
+                      <button className="primary" disabled={saving} onClick={begin}>
+                        {ready ? 'Start practice' : started ? 'Continue' : 'Start assessment'}{' '}
+                        <ArrowRight />
+                      </button>
+                      {ready ? (
+                        <button
+                          className="outline memoryStart"
+                          disabled={saving}
+                          onClick={() => {
+                            setMemory(true)
+                            goTop()
+                          }}
+                        >
+                          <Brain /> Memory check
+                        </button>
+                      ) : (
+                        <button
+                          className="textBtn"
+                          disabled={saving}
+                          onClick={() => save((s) => ({ ...s, placementStep: placement.length }))}
+                        >
+                          Skip assessment
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <h1>
-                    {title}
-                    <em>{ready ? '?' : '.'}</em>
-                  </h1>
-                  <p>
-                    {ready
-                      ? done
-                        ? 'Your first results are below. Continue with practice tailored to you.'
-                        : 'One exercise or a whole session. Go at your own pace.'
-                      : started
-                        ? state.placementStep +
-                          ' of ' +
-                          placement.length +
-                          ' questions complete. Your answers are saved.'
-                        : 'Six quick questions to tailor your Japanese practice to what you already know.'}
-                  </p>
-                  <div className="actions">
-                    <button className="primary" disabled={saving} onClick={begin}>
-                      {ready ? 'Start practice' : started ? 'Continue' : 'Start assessment'}{' '}
-                      <ArrowRight />
-                    </button>
-                    {!ready && (
-                      <button
-                        className="textBtn"
-                        disabled={saving}
-                        onClick={() => save((s) => ({ ...s, placementStep: placement.length }))}
-                      >
-                        Skip assessment
+                </section>
+                <section>
+                  <div className="rowHead">
+                    <h2>Study mode</h2>
+                    {(state.target !== 'N5' || items.some((i) => i.level && i.level !== 'N5')) && (
+                      <button className="textBtn" onClick={() => navigate('Options')}>
+                        Target · {state.target} <ArrowRight />
                       </button>
                     )}
                   </div>
-                </div>
-              </section>
-              <section>
-                <div className="rowHead">
-                  <h2>Study mode</h2>
-                  {(state.target !== 'N5' || items.some((i) => i.level && i.level !== 'N5')) && (
-                    <button className="textBtn" onClick={() => navigate('Options')}>
-                      Target · {state.target} <ArrowRight />
-                    </button>
+                  <div className="modes" role="group" aria-label="Study mode">
+                    {modes.map((mode, i) => {
+                      const { icon: Icon, info } = choices[i]
+                      return (
+                        <button
+                          key={mode}
+                          disabled={saving}
+                          className="mode"
+                          aria-pressed={mode === state.mode}
+                          onClick={() => selectMode(mode)}
+                        >
+                          <div className="modeIcon">
+                            <Icon />
+                          </div>
+                          <div>
+                            <strong>{mode}</strong>
+                            <small>{info}</small>
+                          </div>
+                          <span className="radio">{mode === state.mode && <Check />}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {!deviceVoice && state.textToSpeech && state.mode !== 'Silent' && (
+                    <p className="voiceNote">
+                      No Japanese voice detected. Listening requires a device voice or a pack recording.
+                    </p>
                   )}
-                </div>
-                <div className="modes" role="group" aria-label="Study mode">
-                  {modes.map((mode, i) => {
-                    const { icon: Icon, info } = choices[i]
-                    return (
-                      <button
-                        key={mode}
-                        disabled={saving}
-                        className="mode"
-                        aria-pressed={mode === state.mode}
-                        onClick={() => selectMode(mode)}
-                      >
-                        <div className="modeIcon">
-                          <Icon />
-                        </div>
-                        <div>
-                          <strong>{mode}</strong>
-                          <small>{info}</small>
-                        </div>
-                        <span className="radio">{mode === state.mode && <Check />}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                {!voice && state.mode !== 'Silent' && (
-                  <p className="voiceNote">
-                    No Japanese voice detected. Listening requires a device voice or a pack recording.
-                  </p>
-                )}
-              </section>
-              <section>
-                <Overview profile={state.profile} more={() => navigate('Progress')} />
-              </section>
-            </main>
-          )}
-        </div>
+                </section>
+                <section>
+                  <Overview profile={state.profile} more={() => navigate('Progress')} />
+                </section>
+              </main>
+            )}
+          </div>
+        </JapaneseProvider>
       </VoiceContext.Provider>
     </>
   )

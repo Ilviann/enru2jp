@@ -11,12 +11,16 @@ import {
   BookOpen,
   Blocks,
   MessagesSquare,
+  Shuffle,
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
+import { JapaneseText, Word } from './Japanese'
+import { AudioButton } from './audio'
 import { Detail, skillIcons } from './Study'
 import { activityTypes } from './ContextStudy'
 import { englishParts } from './assembly'
+import { vary } from './generation'
 import {
   exportData,
   identity,
@@ -231,6 +235,73 @@ export function Overview({ profile, more }: { profile: Profile; more?: () => voi
     </>
   )
 }
+export function StudyOptions({
+  state,
+  save,
+  busy,
+  deviceVoice,
+}: {
+  state: State
+  save: Save
+  busy: boolean
+  deviceVoice?: SpeechSynthesisVoice
+}) {
+  function toggle(field: 'showFurigana' | 'textToSpeech', label: string) {
+    return (
+      <button
+        className="readingSwitch"
+        role="switch"
+        aria-label={label}
+        aria-checked={state[field]}
+        disabled={busy}
+        onClick={() => save((s) => ({ ...s, [field]: !s[field] }))}
+      >
+        {state[field] ? 'On' : 'Off'}
+        <span />
+      </button>
+    )
+  }
+  return (
+    <>
+      <section className="sheet data readingSetting">
+        <div className="rowHead">
+          <h2>Furigana</h2>
+          {toggle('showFurigana', 'Show furigana')}
+        </div>
+        <div>
+          <p>
+            Show kana above kanji when a reading is available. Tap a kanji to explore its meaning and
+            readings.
+          </p>
+          <Word item={{ jp: '日本語', kana: 'にほんご' }} />
+        </div>
+      </section>
+      <section className="sheet data readingSetting">
+        <div className="rowHead">
+          <h2>Text-to-speech</h2>
+          {toggle('textToSpeech', 'Use text-to-speech')}
+        </div>
+        <div>
+          <p>
+            Use a Japanese voice on this device for playback and listening practice.
+            {state.textToSpeech && (
+              <small role="status">
+                {state.mode === 'Silent'
+                  ? 'Silent mode pauses playback. Choose Normal or Headphones to listen.'
+                  : !deviceVoice
+                    ? 'No Japanese voice detected. Check your device’s speech settings.'
+                    : (deviceVoice.name || 'Japanese') +
+                      (deviceVoice.localService ? ' · Available offline' : ' · Requires internet')}
+              </small>
+            )}
+          </p>
+          <AudioButton text="こんにちは。日本語の音声です。" caption label="Test voice" />
+        </div>
+      </section>
+    </>
+  )
+}
+
 export function Target({
   state,
   items,
@@ -333,10 +404,12 @@ function SummaryList({ rows }: { rows: Summary[] }) {
       {rows.slice(0, limit).map((row) => (
         <div className="summary" key={JSON.stringify([row.kind, row.jp, row.kana])}>
           <strong>
-            {row.jp}
+            <JapaneseText text={row.jp} />
             {row.kana && row.kana !== row.jp ? ' ・ ' + row.kana : ''}
           </strong>
-          <small>{row.jp === row.en ? row.kind : row.en}</small>
+          <small>
+            <JapaneseText text={row.jp === row.en ? row.kind : row.en} />
+          </small>
           <div className="summaryStats">
             {skills.map((k) => {
               const s = row.skills[k]
@@ -444,15 +517,27 @@ function LibraryEntry({
 }) {
   // Only expanded cards need to render the examples and practice controls.
   const [open, setOpen] = useState(false)
+  const variant = useMemo(
+    () => (open && item.generator ? vary({ item, skill: 'Grammar' }) : undefined),
+    [open, item],
+  )
   const missing = item.requires?.filter((r) => !familiar(state.profile, r))
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className={item.jp.length > 6 ? 'longEntry' : undefined}>
-        <b lang="ja">{item.jp}</b>
-        <span>{item.en}</span>
+        <b lang="ja">
+          <JapaneseText text={item.jp} />
+        </b>
+        <span>
+          <JapaneseText text={item.en} />
+        </span>
         <small>
           {item.level && item.level !== 'N5' && item.level + ' · '}
-          {item.dialogue ? 'Dialogue' : item.kind === 'kanji' ? 'Kanji' : (item.pattern ?? item.theme)}
+          <JapaneseText
+            text={
+              item.dialogue ? 'Dialogue' : item.kind === 'kanji' ? 'Kanji' : (item.pattern ?? item.theme)
+            }
+          />
         </small>
         <ChevronDown />
       </summary>
@@ -461,7 +546,8 @@ function LibraryEntry({
           {!!missing?.length && (
             <p className="hint">
               To unlock in daily practice, learn{' '}
-              {missing.map((r) => ('jp' in r ? r.jp : r.pattern)).join(', ')}. You can try it here now.
+              <JapaneseText text={missing.map((r) => ('jp' in r ? r.jp : r.pattern)).join(', ')} />. You
+              can try it here now.
             </p>
           )}
           <Detail item={item} state={state} />
@@ -494,6 +580,11 @@ function LibraryEntry({
                     Build in English
                   </button>
                 )}
+                {variant?.sentence && (
+                  <button className="outline" onClick={() => practice(variant)}>
+                    <Shuffle /> Build a new sentence
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -502,20 +593,30 @@ function LibraryEntry({
               {item.exercises.map((exercise, i) => {
                 const { label, icon: Icon } = activityTypes[exercise.type]
                 const available = playable(exercise, state.mode, voice)
+                const hasKanji = /\p{Script=Han}/u.test(exercise.title)
                 return (
                   <div key={i}>
+                    {hasKanji && (
+                      <p>
+                        <JapaneseText text={exercise.title} />
+                      </p>
+                    )}
                     <button
                       className="outline"
+                      aria-label={label + ' · ' + exercise.title}
                       disabled={!available}
                       onClick={() => practice(exerciseActivity(item, exercise))}
                     >
-                      <Icon /> {label} · {exercise.title}
+                      <Icon /> {label}
+                      {!hasKanji && ' · ' + exercise.title}
                     </button>
                     {!available && (
                       <small>
                         {state.mode === 'Silent'
                           ? 'Switch out of Silent mode for listening.'
-                          : 'Add a Japanese device voice for this conversation.'}
+                          : !state.textToSpeech
+                            ? 'Turn on text-to-speech in Options.'
+                            : 'Add a Japanese device voice for this conversation.'}
                       </small>
                     )}
                     {!readyFor(state.profile, exercise) && (
@@ -574,7 +675,7 @@ function QuickPractice({
         {!!builds.length && (
           <button
             className="outline"
-            onClick={() => practice({ item: pick(builds), skill: 'Grammar', buildIn: 'ja' })}
+            onClick={() => practice(vary({ item: pick(builds), skill: 'Grammar', buildIn: 'ja' }))}
           >
             <Blocks /> Build in Japanese
           </button>
@@ -582,7 +683,7 @@ function QuickPractice({
         {!!english.length && (
           <button
             className="outline"
-            onClick={() => practice({ item: pick(english), skill: 'Grammar', buildIn: 'en' })}
+            onClick={() => practice(vary({ item: pick(english), skill: 'Grammar', buildIn: 'en' }))}
           >
             <Blocks /> Build in English
           </button>
@@ -610,7 +711,9 @@ function QuickPractice({
           <small className="voiceNote">
             {state.mode === 'Silent'
               ? 'Listening is off in Silent mode.'
-              : 'Listening needs a Japanese device voice or an included recording.'}
+              : !state.textToSpeech
+                ? 'Turn on text-to-speech in Options.'
+                : 'Listening needs a Japanese device voice or an included recording.'}
           </small>
         )}
     </section>
@@ -748,7 +851,7 @@ export function Library({
       {pack && (
         <section className="notice">
           <h3>
-            {pack.title} · v{pack.version}
+            <JapaneseText text={pack.title} /> · v{pack.version}
           </h3>
           <p>
             {entryCount(pack.items.length)}. {packLevel(pack) && 'JLPT ' + packLevel(pack) + '. '}
@@ -787,7 +890,9 @@ export function Library({
           <div key={p.id} className="pack">
             <Layers />
             <div>
-              <strong>{p.title}</strong>
+              <strong>
+                <JapaneseText text={p.title} />
+              </strong>
               {p.id === starter.id && <small>JLPT N5 practice and everyday Japanese</small>}
               {p.id !== starter.id && packLevel(p) && <small>JLPT {packLevel(p)}</small>}
               <small>
@@ -998,7 +1103,11 @@ export function DataPanel({ state, save, busy }: { state: State; save: Save; bus
             <Download /> Save text
           </button>
         </div>
-        {preview && <pre>{report(state.profile)}</pre>}
+        {preview && (
+          <pre>
+            <JapaneseText text={report(state.profile)} />
+          </pre>
+        )}
       </section>
       <section className="sheet data">
         <h2>Start over</h2>

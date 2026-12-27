@@ -414,8 +414,8 @@ em {
 }
 .mode:hover,
 .outline:hover,
-.choices button:hover:not(:disabled),
-.tiles button:hover:not(:disabled),
+.choices button:not(.kanji):hover:not(:disabled),
+.tiles button:not(.kanji):hover:not(:disabled),
 .ratings button:hover {
   border-color: var(--accent);
   background: #fdf4ed;
@@ -812,10 +812,8 @@ pre {
   margin: 22px auto 28px;
 }
 .word {
-  font: inherit;
   font-weight: 500;
   display: inline;
-  cursor: pointer;
 }
 .jp.long {
   font-size: clamp(24px, 6.8vw, 37px);
@@ -851,9 +849,9 @@ rt {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-.choices button,
+.choices button:not(.kanji),
 .ratings button,
-.tiles button {
+.tiles button:not(.kanji) {
   padding: 15px 12px;
   border-radius: 12px;
   border: 1px solid #d5d9d4;
@@ -862,7 +860,7 @@ rt {
   font-weight: 520;
   overflow-wrap: anywhere;
 }
-.choices button {
+.choices button:not(.kanji) {
   min-height: 64px;
 }
 .extra {
@@ -872,6 +870,14 @@ rt {
 .feedback,
 .reveal {
   margin-top: 24px;
+}
+.patternReview {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.patternReview .examples {
+  margin-bottom: 0;
 }
 .success,
 .retry,
@@ -967,10 +973,7 @@ rt {
 .sentence rt {
   font-size: 0.57em;
 }
-.sentence .word {
-  border-bottom: 1px dotted #b2b6ab;
-}
-.sentence span {
+.sentence > div > span {
   font-size: 15px;
   color: #566566;
 }
@@ -1032,7 +1035,7 @@ form .primary,
   margin-bottom: 16px;
   min-height: 74px;
 }
-.tiles button {
+.tiles button:not(.kanji) {
   max-width: 100%;
   min-width: 44px;
   min-height: 44px;
@@ -1288,6 +1291,7 @@ form .primary,
     font-size: 13px;
   }
   .feedback,
+  .answerSummary,
   .retry,
   .hint,
   .checkTiles {
@@ -1460,18 +1464,18 @@ form .primary,
   .picker {
     width: 100%;
   }
-  .choices button {
+  .choices button:not(.kanji) {
     font-size: 16px;
     padding: 12px 6px;
   }
   .choices[lang='ja'] {
     grid-template-columns: minmax(0, 1fr);
   }
-  .choices[lang='ja'] button {
+  .choices[lang='ja'] button:not(.kanji) {
     min-height: 48px;
     padding-block: 9px;
   }
-  .tiles button {
+  .tiles button:not(.kanji) {
     padding: 8px 11px;
     font-size: 16px;
   }

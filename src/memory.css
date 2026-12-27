@@ -1,0 +1,260 @@
+.hero .memoryStart {
+  color: #284f4d;
+  background: #fffefaed;
+  border-color: #24484938;
+  min-height: 52px;
+  padding-inline: 18px;
+}
+.hero .memoryStart:hover {
+  border-color: #355a57;
+  background: white;
+}
+.memoryMenu {
+  max-width: 830px;
+}
+.memoryMenu h1,
+.memoryReview h1 {
+  margin: 10px 0;
+}
+.memoryIntro {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+.memoryIntro .primary {
+  margin-bottom: 16px;
+}
+.memoryMenu section {
+  margin: 32px 0 0;
+}
+.memoryMenu h2 {
+  font-size: 23px;
+}
+.checkGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.checkType {
+  padding: 22px;
+  text-align: left;
+  gap: 16px;
+  justify-content: flex-start;
+}
+.checkType .modeIcon {
+  color: #365754;
+  background: #e8efe7;
+  font-size: 21px;
+}
+.checkType strong {
+  font-size: 18px;
+  font-weight: 610;
+  letter-spacing: -0.025em;
+}
+.checkType small {
+  margin-top: 3px;
+}
+.checkType > svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+.checkType:is(:hover, :focus-visible):enabled {
+  background: var(--pale);
+  border-color: var(--accent);
+}
+.checkType:is(:hover, :focus-visible):enabled .modeIcon {
+  color: var(--red);
+  background: #f7dcd0;
+}
+.memoryQuestion h1:focus,
+.memoryQuestion .feedback:focus {
+  outline: none;
+}
+.memoryQuestion .choices {
+  margin-top: 16px;
+}
+.memoryQuestion .jp.long {
+  font-size: clamp(24px, 5vw, 36px);
+}
+.memoryQuestion .usedHelp {
+  margin-top: 10px;
+  color: var(--red);
+}
+.memoryQuestion .feedback .actions {
+  margin-top: 22px;
+}
+.memoryQuestion .memorySelected {
+  margin: 10px 0;
+  color: var(--red);
+}
+.memoryPair {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+}
+.memoryPair .word {
+  font-size: clamp(22px, 6vw, 32px);
+  line-height: 1.95;
+}
+.memoryPair rt {
+  font-size: 0.5em;
+}
+.memoryPair .audio {
+  flex-shrink: 0;
+}
+.memoryPair .audio:has(small) {
+  flex-direction: column;
+  max-width: 35%;
+}
+.memoryPair p {
+  color: #355a57;
+  font-size: 18px;
+}
+.memoryReview .sheet {
+  padding: 0 24px;
+  margin: 22px 0;
+}
+.reviewRow {
+  padding: 16px 0;
+}
+.reviewRow + .reviewRow {
+  border-top: 1px solid var(--line);
+}
+.reviewRow .memoryPair {
+  margin: 5px 0 0;
+  justify-content: space-between;
+}
+.reviewRow .word {
+  font-size: 22px;
+}
+.reviewRow p {
+  font-size: 16px;
+}
+@media (max-width: 870px) {
+  .hero .actions:has(.memoryStart) {
+    gap: 10px;
+  }
+  .hero .memoryStart {
+    min-height: 46px;
+  }
+  .checkType {
+    padding: 16px 12px;
+    gap: 12px;
+  }
+}
+@media (max-width: 680px) {
+  .memoryTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 6px -9px;
+  }
+  .memoryTitle .textBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .memoryTitle .textBtn svg {
+    width: 22px;
+    height: 22px;
+  }
+  .memoryTitle .textBtn span {
+    display: none;
+  }
+  .memoryTitle h1 {
+    margin: 0;
+    font-size: 30px;
+  }
+  .memoryIntro {
+    gap: 12px;
+    font-size: 14px;
+  }
+  .memoryIntro .primary {
+    width: 100%;
+    margin-bottom: 0;
+  }
+  .memoryMenu h2 {
+    font-size: 21px;
+  }
+  .checkGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .memoryMenu section {
+    margin-top: 18px;
+  }
+  .checkType {
+    padding: 9px 14px;
+  }
+  .checkType strong {
+    font-size: 16px;
+  }
+  .checkType small {
+    font-size: 13px;
+    margin-top: 1px;
+  }
+  .memoryQuestion .phraseChoices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .memoryQuestion h1 {
+    margin: 12px 0 18px;
+  }
+  .memoryQuestion .cue {
+    font-size: 24px;
+  }
+  .memoryQuestion .audio:has(.large) {
+    flex-direction: row;
+    margin: 4px auto 16px;
+    gap: 18px;
+  }
+  .memoryQuestion .audio .large {
+    width: 62px;
+    height: 62px;
+    margin: 0;
+  }
+  .memoryQuestion .phraseChoices .answerChoice {
+    padding-block: 10px;
+    min-height: 48px;
+  }
+  .hero .memoryStart {
+    padding-inline: 12px;
+    font-size: 14px;
+    gap: 7px;
+  }
+  .memoryReview .actions {
+    gap: 10px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .memoryReview .actions button {
+    padding-inline: 8px;
+  }
+  .memoryReview .primary:last-child:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .memoryReview .sheet {
+    padding-inline: 16px;
+  }
+}
+@media (max-width: 415px) {
+  .hero .actions:has(.memoryStart) {
+    gap: 8px;
+  }
+  .hero .actions:has(.memoryStart) button {
+    flex: 1;
+    padding-inline: 5px;
+    gap: 6px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 358px) {
+  .hero .actions:has(.memoryStart) svg {
+    display: none;
+  }
+}

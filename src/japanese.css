@@ -1,0 +1,334 @@
+.readingSetting .rowHead {
+  margin: 0 0 10px;
+}
+.readingSetting > div:last-child {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.readingSetting p {
+  margin: 0;
+  flex: 1 1 240px;
+}
+.readingSetting small {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.readingSetting .audio {
+  flex-wrap: wrap;
+}
+.readingSetting .word {
+  font-size: 30px;
+}
+.readingSwitch {
+  min-height: 44px;
+  gap: 10px;
+  color: var(--muted);
+}
+.readingSwitch span {
+  display: flex;
+  width: 48px;
+  padding: 3px;
+  background: #d3d8d2;
+  border-radius: 22px;
+}
+.readingSwitch span::before {
+  content: '';
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  background: #fff;
+  box-shadow: 0 1px 3px #0002;
+}
+.readingSwitch[aria-checked='true'] span {
+  background: #355a57;
+  justify-content: flex-end;
+}
+.kanji {
+  display: inline;
+  font: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  border-radius: 0.12em;
+  color: inherit;
+}
+.kanji:hover,
+.kanji:focus-visible {
+  color: var(--red);
+  background: #f9dfcf;
+}
+.sentence .kanji,
+.material .kanji,
+.lookupLabel .kanji,
+.guideBody .kanji {
+  text-decoration: underline dotted #86a09c 1px;
+  text-underline-offset: 0.21em;
+}
+.kanji:focus-visible {
+  outline-offset: 0;
+}
+.kanji:active:not(:disabled) {
+  transform: none;
+}
+.lookupChoice {
+  display: flex;
+  position: relative;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1;
+  background: white;
+  border: 1px solid #d5d9d4;
+  border-radius: 12px;
+}
+.tiles .lookupChoice {
+  flex: 0 1 auto;
+}
+.lookupLabel {
+  align-self: center;
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  padding: 10px 12px 10px 6px;
+  font-size: 17px;
+  font-weight: 520;
+  overflow-wrap: anywhere;
+}
+.lookupLabel rt {
+  font-size: 0.59em;
+}
+.lookupChoice:has(> button:disabled) {
+  background: #eeefe9;
+}
+.lookupChoice > button:disabled + .lookupLabel {
+  color: var(--muted);
+}
+:is(.choices, .tiles) .lookupChoice > button:not(.kanji) {
+  background: transparent;
+  border: none;
+  border-radius: 12px 0 0 12px;
+  width: 40px;
+  min-width: 40px;
+  color: #355a57;
+  padding: 0;
+  flex: none;
+}
+.lookupChoice > button svg {
+  background: #edf2eb;
+  border-radius: 50%;
+  padding: 4px;
+  width: 24px;
+  height: 24px;
+  stroke-width: 2;
+}
+.lookupChoice > button:enabled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.lookupChoice > button:enabled:active {
+  transform: none;
+}
+.lookupChoice:has(> button:enabled:is(:hover, :focus-visible)) {
+  border-color: var(--accent);
+  background: #fdf4ed;
+}
+.lookupLabel .kanji {
+  position: relative;
+}
+:is(.spokenChoice, .spokenTile) .lookupChoice {
+  border-radius: 12px 0 0 12px;
+}
+.tiles .lookupLabel {
+  padding: 8px 12px 8px 0;
+}
+.tiles .lookupChoice > button:not(.kanji) {
+  min-height: 42px;
+  width: 34px;
+  min-width: 34px;
+}
+.tiles .lookupChoice > button svg {
+  height: 20px;
+  width: 20px;
+}
+.kanjiGuide {
+  width: min(474px, calc(100% - 24px));
+  border: 0;
+  padding: 0;
+  border-radius: 20px;
+  color: var(--ink);
+  background: #fffefa;
+  max-height: min(90dvh, 780px);
+  box-shadow: 0 30px 80px #10222133;
+  overflow: hidden;
+  --gutter: clamp(16px, 5vw, 26px);
+}
+.kanjiGuide[open] {
+  display: flex;
+  flex-direction: column;
+}
+.kanjiGuide::backdrop {
+  background: #10232370;
+}
+body:has(.kanjiGuide[open]) {
+  overflow: hidden;
+}
+.guideBar {
+  padding: 12px var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.guideBody {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 20px var(--gutter);
+  scrollbar-color: #b6c8c0 transparent;
+}
+.guideHeading {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+.guideSymbol {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: #f5f2e9;
+  width: clamp(85px, 24vw, 112px);
+  aspect-ratio: 1;
+  border: 1px solid #e5e0d6;
+  border-radius: 14px;
+  font-size: clamp(52px, 15vw, 72px);
+  line-height: 1;
+}
+.guideSymbol svg {
+  width: 94%;
+  height: 94%;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 3.8;
+}
+.guideHeading h2 {
+  font-size: clamp(24px, 5vw, 31px);
+}
+.guideHeading p {
+  margin-top: 5px;
+  font-size: 15px;
+}
+.guideHeading small {
+  margin-top: 7px;
+}
+.guideFacts {
+  margin: 16px 0 6px;
+}
+.guideFacts > div {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 46px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.guideFacts dt {
+  width: clamp(70px, 21vw, 94px);
+  font-size: 14px;
+  font-weight: 630;
+  color: #44615e;
+}
+.guideFacts dd {
+  flex: 1;
+  margin: 0;
+  line-height: 1.65;
+}
+.guideFacts dd[lang='ja'],
+.guideFacts dd b,
+.guideWords .word {
+  font-size: 19px;
+  font-weight: 520;
+}
+.guideFacts dd b {
+  color: var(--red);
+}
+.guideFacts dd small {
+  display: inline;
+  margin-left: 4px;
+  font-size: 13px;
+}
+.guideFacts dd > span {
+  display: inline-block;
+  margin-right: 12px;
+}
+.guideBody .circle {
+  width: 38px;
+  height: 38px;
+  color: #355a57;
+}
+.guideMemory {
+  padding: 16px;
+  border-radius: 14px;
+  margin: 16px 0;
+  background: #edf2eb;
+}
+.guideBody h3 {
+  font:
+    660 16px/1.5 'DM Sans Variable',
+    sans-serif;
+  letter-spacing: -0.01em;
+  color: #305756;
+}
+.guideMemory h3 svg {
+  vertical-align: text-bottom;
+}
+.guideMemory p,
+.guideExample p {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #354e4a;
+}
+.guideWords > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.guideWords > div > span:nth-child(2) {
+  flex: 1;
+  color: var(--muted);
+}
+.guideWords rt,
+.guideExample rt {
+  font-size: 0.58em;
+}
+.guideExample {
+  font-size: 19px;
+}
+.guideSource {
+  margin-top: 20px;
+  font-size: 12px;
+  text-align: center;
+}
+.guideSource a {
+  color: inherit;
+  text-underline-offset: 2px;
+}
+@media (max-width: 590px) {
+  .choices .lookupChoice > button:not(.kanji) {
+    min-height: 46px;
+  }
+  .lookupLabel {
+    font-size: 16px;
+    padding-block: 9px;
+  }
+  .guideBar {
+    padding-block: 8px;
+  }
+}

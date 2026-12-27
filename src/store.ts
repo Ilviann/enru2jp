@@ -19,6 +19,8 @@ export type State = {
   profile: Profile
   packs: Pack[]
   mode: Mode
+  showFurigana: boolean
+  textToSpeech: boolean
   target: Level
   placementStep: number
   revision: number
@@ -28,6 +30,8 @@ export const initial = (): State => ({
   profile: new Map(),
   packs: [],
   mode: modes[0],
+  showFurigana: true,
+  textToSpeech: true,
   target: 'N5',
   placementStep: 0,
   revision: 0,
@@ -46,11 +50,19 @@ function writeChanges(transaction: Write, next: State, previous?: State) {
   if (
     !previous ||
     next.mode !== previous.mode ||
+    next.showFurigana !== previous.showFurigana ||
+    next.textToSpeech !== previous.textToSpeech ||
     next.target !== previous.target ||
     next.drive !== previous.drive
   )
     local.put(
-      { mode: next.mode, target: next.target, ...(next.drive && { drive: next.drive }) },
+      {
+        mode: next.mode,
+        target: next.target,
+        showFurigana: next.showFurigana,
+        textToSpeech: next.textToSpeech,
+        ...(next.drive && { drive: next.drive }),
+      },
       'settings',
     )
   if (previous?.packs !== next.packs) {

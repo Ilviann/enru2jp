@@ -16,6 +16,7 @@ import {
 import { samples } from './samples'
 import { foundations } from './n5'
 import { exercises } from './n5/exercises'
+import { generators } from './n5/drills'
 
 const topics: Record<string, [string, string]> = {
   land: ['Nature', 'Landscapes'],
@@ -761,12 +762,13 @@ export const starter: Pack = packSchema.parse({
   level: 'N5',
   id: 'foundations',
   title: 'Japanese foundations',
-  version: 4,
-  items: foundations(core, kana).map((item) =>
-    (item.kind === 'word' || item.kind === 'construction') && exercises[item.jp]
-      ? { ...item, exercises: exercises[item.jp] }
-      : item,
-  ),
+  version: 5,
+  items: foundations(core, kana).map((item) => ({
+    ...item,
+    ...((item.kind === 'word' || item.kind === 'construction') &&
+      exercises[item.jp] && { exercises: exercises[item.jp] }),
+    ...(item.kind === 'construction' && item.pattern && { generator: generators[item.pattern] }),
+  })),
 })
 export const placement = ['き', 'シ', '木', '駅', '音楽', '水をください'].map((jp) =>
   starter.items.find((i) => i.jp === jp)!,

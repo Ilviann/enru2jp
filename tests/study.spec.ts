@@ -1,19 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
-import manifest from '../package.json' with { type: 'json' }
 import { starter } from '../src/content'
 import { exportData, record, type Profile } from '../src/model'
 
-const { version } = manifest
-const click = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
+import { version, click, go, simulatedVoice, openCard } from './practice'
+
 const clickInCard = (p: Page, name: string) =>
   p.locator('.expanded').getByRole('button', { name, exact: true }).click()
-const go = async (p: Page) => {
-  await p.goto('./')
-  await expect(p.getByText('Offline ready')).toBeVisible()
-  await expect(p.locator('.top .status .version')).toHaveText('v' + version)
-  await p.evaluate(() => document.fonts.ready)
-}
 async function checkPhoneActions(page: Page) {
   const actions = page.locator('.feedback .actions')
   await expect(actions).toBeVisible()
@@ -51,11 +44,20 @@ test('example rotation and completed lesson actions on phones and desktop', asyn
   await expect(examples.first()).toContainText('I can see a mountain.')
   const alternative = examples.nth(1).locator('span')
   const before = await alternative.innerText()
-  await examples.first().getByRole('button', { name: 'Hide reading for 山' }).click()
+  await examples.first().getByRole('button', { name: 'Look up 山' }).click()
+  const guide = page.getByRole('dialog')
+  await expect(guide).toContainText('Mountain')
+  await expect(guide).toContainText('やま')
+  await expect(guide).toContainText('サン')
+  await expect(guide).toContainText('three peaks')
+  await expect(guide.locator('.audio')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('mountain-guide.png') })
+  await page.keyboard.press('Escape')
+  await expect(guide).toHaveCount(0)
   await expect(alternative).toHaveText(before)
   await click(page, 'Another example')
   await expect(alternative).not.toHaveText(before)
-  await expect(examples.first().getByRole('button', { name: 'Show reading for 山' })).toBeVisible()
+  await expect(examples.first().locator('rt').first()).toHaveText('やま')
   await expect(page.locator('.sessionTop')).toContainText('Finish')
   await page.screenshot({ path: info.outputPath('mountain.png'), fullPage: true })
   await click(page, 'Try it')
@@ -320,26 +322,6 @@ test('Start practice introduces imported material offline while the starter is u
   await expect(page.getByText('あ', { exact: true })).toBeVisible()
 })
 
-async function simulatedVoice(page: Page) {
-  // Headless Edge has no Japanese voice. Stub only the device speech API.
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'speechSynthesis', {
-      value: Object.assign(new EventTarget(), {
-        getVoices: () => [{ lang: 'ja-JP', localService: true }],
-        cancel: () => {},
-        speak: (m: SpeechSynthesisUtterance) => {
-          document.body.dataset.said = m.text
-        },
-      }),
-    })
-    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
-      value: class {
-        constructor(public text: string) {}
-      },
-    })
-  })
-}
-
 test('hint, self-rating, dictation and Japanese playback', async ({ page }) => {
   await simulatedVoice(page)
   await go(page)
@@ -391,13 +373,6 @@ test('hint, self-rating, dictation and Japanese playback', async ({ page }) => {
   await click(page, 'Progress')
   await expect(page.getByText('Speaking · 1/1 independent')).toBeVisible()
 })
-
-async function openCard(page: Page, jp: string, type?: string) {
-  await click(page, 'Library')
-  if (type) await page.getByLabel('Filter by type').selectOption(type)
-  await page.getByLabel('Search').fill(jp)
-  await page.locator('summary').getByText(jp, { exact: true }).first().click()
-}
 
 test('each example speaks just the current sentence, including after a shuffle and offline', async ({
   page,
@@ -463,9 +438,11 @@ test('sentence building uses only the required tiles, supports both languages an
     bank.getByRole('button', { name, exact: true, disabled: false }).first().click()
   await openCard(page, '駅はどこですか', 'construction')
   await clickInCard(page, 'Build in Japanese')
-  await expect(bank.getByRole('button')).toHaveCount(8)
+  await expect(bank.locator('.tileChoice')).toHaveCount(8)
   const answer = ['駅', 'は', 'どこ', 'ですか']
-  const all = await bank.getByRole('button').allTextContents()
+  const all = await bank
+    .locator('.tileChoice')
+    .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent!))
   const extra = all.find((s) => !answer.includes(s))!
   await pick(extra)
   await target.getByRole('button', { name: extra, exact: true }).click()
@@ -488,7 +465,7 @@ test('sentence building uses only the required tiles, supports both languages an
   await click(page, 'Where is the station?')
   await click(page, 'Practice again')
   await expect(page.getByRole('heading', { name: 'Build the sentence in English' })).toBeVisible()
-  await expect(bank.getByRole('button')).toHaveCount(8)
+  await expect(bank.locator('.tileChoice')).toHaveCount(8)
   await page.screenshot({ path: info.outputPath('english-tiles.png'), fullPage: true })
   for (const name of ['Where', 'is', 'the', 'station']) await pick(name)
   await submit.click()
@@ -531,6 +508,8 @@ test('a short phone screen follows hints and retries above a long tile bank', as
   await click(page, 'Show answer')
   await expect(page.locator('.feedback')).toContainText('Let’s review')
   await checkPhoneActions(page)
+  await expect(page.locator('.patternReview .example')).toHaveCount(2)
+  await page.screenshot({ path: info.outputPath('small-screen-review.png') })
 })
 
 test('dialogue gives a situation, six replies and a translated exchange after answering', async ({
@@ -580,7 +559,9 @@ test('the full starter and quick practice are available after an offline reload'
   expect((await page.reload())?.fromServiceWorker()).toBe(true)
   await click(page, 'Library')
   await expect(page.locator('.pack')).toContainText('JLPT N5')
-  await expect(page.locator('.pack')).toContainText(starter.items.length + ' entries · v4')
+  await expect(page.locator('.pack')).toContainText(
+    starter.items.length + ' entries · v' + starter.version,
+  )
   for (const width of [320, 390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 })
     expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
@@ -611,7 +592,7 @@ test('the full starter and quick practice are available after an offline reload'
       const required = Number(
         (await page.getByRole('group', { name: 'Your sentence' }).innerText()).match(/\d+/)?.[0],
       )
-      expect(await available.getByRole('button').count()).toBeGreaterThanOrEqual(2 * required)
+      expect(await available.locator('.tileChoice').count()).toBeGreaterThanOrEqual(2 * required)
     } else {
       await expect(page.locator('.choices .answerChoice')).toHaveCount(6)
       await expect(
@@ -630,13 +611,15 @@ test('the full starter and quick practice are available after an offline reload'
   await page
     .getByRole('heading', { name: /Browse entries/ })
     .evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  const stationCards = page.locator('summary').filter({ has: page.getByText('駅', { exact: true }) })
+  const stationCards = page
+    .locator('summary')
+    .filter({ has: page.locator('b').filter({ hasText: /^駅$/ }) })
   await expect(stationCards).toHaveCount(2)
   await expect(stationCards.getByText('Kanji', { exact: true })).toBeVisible()
   await page.screenshot({ path: info.outputPath('mobile-search.png') })
   await filters.selectOption('kanji')
   await page.getByLabel('Search').fill('学')
-  await page.locator('summary').getByText('学', { exact: true }).click()
+  await page.locator('summary').filter({ hasText: '学' }).first().locator('svg').click()
   await expect(page.locator('.expanded .jp rt')).toHaveText('がく')
   await expect(page.locator('.expanded .example')).toHaveCount(2)
   await filters.selectOption('construction')
@@ -653,6 +636,7 @@ test('the full starter and quick practice are available after an offline reload'
   await click(page, 'Show answer')
   await expect(page.locator('.feedback')).toContainText('Of all fruits I like peaches best')
   await checkPhoneActions(page)
+  await page.screenshot({ path: info.outputPath('grammar-review.png') })
   await click(page, 'Finish')
   await click(page, 'Library')
   const result = page.waitForEvent('download')
@@ -800,13 +784,15 @@ test('a long legacy sentence can wrap, play its example and build in English off
   await expect(prompt).toContainText(legacy.jp)
   await page.screenshot({ path: info.outputPath('long-legacy.png') })
   expect(await prompt.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
-  await click(page, 'Hide reading for ' + legacy.jp)
-  await expect(prompt.locator('.stacked span')).toBeHidden()
+  await prompt.getByRole('button', { name: 'Look up 友' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Friend')
+  await click(page, 'Close kanji guide')
+  await expect(prompt.locator('.stacked span')).toBeVisible()
   const bank = page.getByRole('group', { name: 'Available tiles' })
   const solution = legacy.en.slice(0, -1).split(' ')
   await expect(bank.getByRole('button')).toHaveCount(solution.length * 2)
   for (const name of solution)
     await bank.getByRole('button', { name, exact: true, disabled: false }).click()
   await click(page, 'Check answer')
-  await expect(page.getByText('Correct', { exact: true })).toBeVisible()
+  await expect(page.getByText('Correct with help', { exact: true })).toBeVisible()
 })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { toHiragana } from 'wanakana'
+import { generatorSchema } from './generation'
 
 export const levels = ['N5', 'N4', 'N3', 'N2', 'N1'] as const
 export type Level = (typeof levels)[number]
@@ -201,6 +202,7 @@ const extendedItem = itemSchema
     level: level.optional(),
     requires,
     exercises: z.array(exercise).min(1).max(16).optional(),
+    generator: generatorSchema.optional(),
     optionCount: z.number().int().min(2).max(quizSize).optional(),
     choices: z
       .array(label)
@@ -219,6 +221,12 @@ const extendedItem = itemSchema
   })
   .superRefine((item, ctx) => {
     const count = item.optionCount ?? quizSize
+    if (item.generator && (item.kind !== 'construction' || !item.pattern || !item.parts))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['generator'],
+        message: 'Add a generator to a construction with a pattern and sentence parts.',
+      })
     if ((item.choices?.length ?? 0) >= count)
       ctx.addIssue({ code: 'custom', path: ['choices'], message: 'Leave room for the correct answer.' })
     if (item.dialogue && item.dialogue.choices.length !== count - 1)

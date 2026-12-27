@@ -126,7 +126,7 @@
   border-radius: 6px 6px 0 0;
   border-bottom: 2px solid #477872;
 }
-.contextChoices button {
+.contextChoices button:not(.kanji) {
   text-align: left;
   min-height: 54px;
   padding: 12px;
@@ -285,9 +285,6 @@
 .material rt {
   font-size: 0.58em;
 }
-.material .word {
-  border-bottom: 1px dotted #b2b6ab;
-}
 .material table {
   width: 100%;
   font-size: 16px;
@@ -402,7 +399,7 @@
   .contextChoices {
     grid-template-columns: minmax(0, 1fr);
   }
-  .contextChoices button {
+  .contextChoices button:not(.kanji) {
     min-height: 48px;
     padding: 10px;
     font-size: 16px;

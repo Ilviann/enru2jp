@@ -22,8 +22,8 @@ import {
   type Result,
   type Turn,
 } from './model'
-import type { State } from './store'
-import { AnswerInput, JapaneseText, type StudyProps } from './Study'
+import { AnswerInput, type StudyProps } from './Study'
+import { Choice, JapaneseText, LookupHelp } from './Japanese'
 
 export const activityTypes = {
   cloze: { label: 'Fill in the blank', icon: TextCursorInput },
@@ -35,12 +35,12 @@ export const activityTypes = {
 function language(text: string) {
   return hasJapanese(text) ? 'ja' : 'en'
 }
-function Passage({ text, readings, state }: { text: string; readings?: string[]; state: State }) {
+function Passage({ text, readings }: { text: string; readings?: string[] }) {
   const voice = useContext(VoiceContext)
   if (!voice || !hasJapanese(text))
     return (
       <div lang={language(text)}>
-        <JapaneseText text={text} readings={readings} state={state} />
+        <JapaneseText text={text} readings={readings} />
       </div>
     )
   // Keep the author's furigana aligned across sentences and line breaks.
@@ -55,7 +55,7 @@ function Passage({ text, readings, state }: { text: string; readings?: string[];
         return (
           <div key={i}>
             <div lang={language(line)}>
-              <JapaneseText state={state} text={line} readings={segment} />
+              <JapaneseText text={line} readings={segment} />
             </div>
             <LineAudio text={line} />
           </div>
@@ -70,14 +70,17 @@ function Conversation({ turns, review = false }: { turns: Turn[]; review?: boole
       {turns.map((turn, i) => (
         <div key={i}>
           <dt lang={language(turn.speaker)}>
-            {turn.speaker} <LineAudio text={turn.speaker} label="Play name" />
+            <JapaneseText text={turn.speaker} /> <LineAudio text={turn.speaker} label="Play name" />
           </dt>
           <dd lang="ja" className="turnText">
-            <span>{turn.text}</span> <LineAudio text={turn.text} />
+            <span>
+              <JapaneseText text={turn.text} />
+            </span>{' '}
+            <LineAudio text={turn.text} />
           </dd>
           {review && turn.translation && (
             <dd className="translation">
-              {turn.translation} <LineAudio text={turn.translation} />
+              <JapaneseText text={turn.translation} /> <LineAudio text={turn.translation} />
             </dd>
           )}
         </div>
@@ -85,19 +88,11 @@ function Conversation({ turns, review = false }: { turns: Turn[]; review?: boole
     </dl>
   )
 }
-function Source({
-  exercise: e,
-  state,
-}: {
-  exercise: Exclude<Exercise, { type: 'listening' }>
-  state: State
-}) {
+function Source({ exercise: e }: { exercise: Exclude<Exercise, { type: 'listening' }> }) {
   if (!e.text && e.type !== 'reading' && e.type !== 'lookup') return null
   return (
     <div className="material" role="region" aria-label="Reference material" tabIndex={0}>
-      {e.text && (
-        <Passage state={state} text={e.text} readings={e.type === 'reading' ? e.readings : undefined} />
-      )}
+      {e.text && <Passage text={e.text} readings={e.type === 'reading' ? e.readings : undefined} />}
       {e.type === 'reading' && e.turns && <Conversation turns={e.turns} />}
       {e.type === 'lookup' && (
         <table lang="ja" aria-label={e.title}>
@@ -105,7 +100,7 @@ function Source({
             <tr>
               {e.table.columns.map((cell, i) => (
                 <th key={i} scope="col">
-                  {cell}
+                  <JapaneseText text={cell} />
                   {i === 0 && <LineAudio text={e.table.columns.join('、')} label="Play headings" />}
                 </th>
               ))}
@@ -117,11 +112,13 @@ function Source({
                 {row.map((cell, j) =>
                   j === 0 ? (
                     <th key={j} scope="row">
-                      {cell}
+                      <JapaneseText text={cell} />
                       <LineAudio text={row.join('、')} label="Play row" />
                     </th>
                   ) : (
-                    <td key={j}>{cell}</td>
+                    <td key={j}>
+                      <JapaneseText text={cell} />
+                    </td>
                   ),
                 )}
               </tr>
@@ -146,7 +143,7 @@ function Review({ exercise: e }: { exercise: Exercise }) {
         <summary>Show translation</summary>
         {e.translation && (
           <p>
-            {e.translation} <LineAudio text={e.translation} />
+            <JapaneseText text={e.translation} /> <LineAudio text={e.translation} />
           </p>
         )}
         {e.turns && <Conversation turns={e.turns} review />}
@@ -170,12 +167,14 @@ function Prompt({
     <h2 className="question" lang={language(question.prompt)}>
       {blank ? (
         <>
-          {before}
-          <span className="blank">{result ? question.answer : <span aria-label="Blank">　</span>}</span>
-          {after}
+          <JapaneseText text={before} />
+          <span className="blank">
+            {result ? <JapaneseText text={question.answer} /> : <span aria-label="Blank">　</span>}
+          </span>
+          <JapaneseText text={after} />
         </>
       ) : (
-        question.prompt
+        <JapaneseText text={question.prompt} />
       )}
       {!locked && (
         <LineAudio
@@ -207,7 +206,6 @@ export function ContextStudy(props: StudyProps) {
 
 function OneQuestion({
   activity,
-  state,
   busy,
   onSave,
   exit,
@@ -231,6 +229,7 @@ function OneQuestion({
   const [result, setResult] = useState<Result>()
   const locked = !result && exercise.type === 'listening' && ('input' in q || choices.some(hasJapanese))
   const [mistake, setMistake] = useState('')
+  const [consulted, setConsulted] = useState(false)
   const [hint, setHint] = useState(false)
   const feedback = useRef<HTMLDivElement>(null)
   const help = useRef<HTMLDivElement>(null)
@@ -248,7 +247,7 @@ function OneQuestion({
   function answer(value: string) {
     const correct =
       'input' in q ? matchesJapanese(value, [q.answer, ...(q.alternatives ?? [])]) : value === q.answer
-    if (correct) void finish(mistake || hint ? 'assisted' : 'independent')
+    if (correct) void finish(mistake || hint || consulted ? 'assisted' : 'independent')
     else if (mistake || choices.length === 2) void finish('missed')
     else {
       setMistake(value)
@@ -256,116 +255,116 @@ function OneQuestion({
     }
   }
   return (
-    <main className="session">
-      <div className="sessionTop">
-        {!result ? (
-          <button className="textBtn" disabled={busy} onClick={exit}>
-            <ArrowLeft /> Finish
-          </button>
-        ) : (
-          <span />
-        )}
-        <span>
-          {activity.item.level && activity.item.level + ' · '}Question {index + 1} of {count}
-        </span>
-        {!result ? (
-          <button className="textBtn" disabled={busy} onClick={() => next()}>
-            Skip <ArrowUpRight />
-          </button>
-        ) : (
-          <span />
-        )}
-      </div>
-      <section className="sheet exercise contextStudy">
-        <div className="eyebrow">
-          <Icon size={16} /> {label}
+    <LookupHelp.Provider value={{ used: result ? undefined : () => setConsulted(true), quiet: locked }}>
+      <main className="session">
+        <div className="sessionTop">
+          {!result ? (
+            <button className="textBtn" disabled={busy} onClick={exit}>
+              <ArrowLeft /> Finish
+            </button>
+          ) : (
+            <span />
+          )}
+          <span>
+            {activity.item.level && activity.item.level + ' · '}Question {index + 1} of {count}
+          </span>
+          {!result ? (
+            <button className="textBtn" disabled={busy} onClick={() => next()}>
+              Skip <ArrowUpRight />
+            </button>
+          ) : (
+            <span />
+          )}
         </div>
-        <h1>
-          {exercise.title} {!locked && <LineAudio text={exercise.title} label="Play title" />}
-        </h1>
-        {exercise.type === 'listening' ? (
-          <ConversationAudio
-            key={result ?? 'attempt'}
-            speed={speed}
-            onSpeed={onSpeed}
-            turns={exercise.turns}
-            recording={exercise.recording ? activity.item.recordings?.[exercise.recording] : undefined}
-          />
-        ) : (
-          <Source exercise={exercise} state={state} />
-        )}
-        <Prompt question={q} blank={exercise.type === 'cloze'} result={result} locked={locked} />
-        {!result ? (
-          <>
-            {'input' in q ? (
-              <AnswerInput busy={busy} dictation submit={answer} />
-            ) : (
-              <div className="choices contextChoices">
-                {choices.map((c) => (
-                  <SpokenChoice key={c} text={c} locked={locked}>
-                    <button
-                      className="answerChoice"
-                      lang={language(c)}
-                      disabled={busy || mistake === c}
-                      onClick={() => answer(c)}
-                    >
-                      {c}
-                    </button>
-                  </SpokenChoice>
-                ))}
-              </div>
-            )}
-            {(mistake || hint) && (
-              <div role="status" tabIndex={-1} ref={help} className="clue">
-                {mistake && <div className="retry">Not quite. Try once more.</div>}
-                {hint && (
-                  <p className="hint">
-                    <Lightbulb />
-                    <span>{q.hint}</span>
-                    {!locked && <LineAudio text={q.hint!} label="Play hint" />}
-                  </p>
-                )}
-              </div>
-            )}
-            <div className="actions extra">
-              {q.hint && !hint && (
-                <button className="textBtn" disabled={busy} onClick={() => setHint(true)}>
-                  <Lightbulb /> Hint
-                </button>
-              )}
-              <button className="textBtn" disabled={busy} onClick={() => finish('missed')}>
-                Show answer
-              </button>
-            </div>
-          </>
-        ) : (
-          <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
-            <div className={result === 'missed' ? 'retry' : 'success'}>
-              {result === 'missed' ? <Eye /> : <Check />}
-              {result === 'missed'
-                ? 'Let’s review'
-                : result === 'assisted'
-                  ? 'Correct with help'
-                  : 'Correct'}
-            </div>
-            <div className="definition" lang={language(q.answer)}>
-              {q.answer} <LineAudio text={q.answer} label="Play answer" />
-            </div>
-            <p>
-              {q.explanation} <LineAudio text={q.explanation} label="Play explanation" />
-            </p>
-            {last && <Review exercise={exercise} />}
-            <div className="actions">
-              <button className="outline" disabled={busy} onClick={exit}>
-                Finish
-              </button>
-              <button className="primary" disabled={busy} onClick={last ? () => next() : advance}>
-                {last ? 'Next' : 'Next question'} <ArrowRight />
-              </button>
-            </div>
+        <section className="sheet exercise contextStudy">
+          <div className="eyebrow">
+            <Icon size={16} /> {label}
           </div>
-        )}
-      </section>
-    </main>
+          <h1>
+            <JapaneseText text={exercise.title} />{' '}
+            {!locked && <LineAudio text={exercise.title} label="Play title" />}
+          </h1>
+          {exercise.type === 'listening' ? (
+            <ConversationAudio
+              key={result ?? 'attempt'}
+              speed={speed}
+              onSpeed={onSpeed}
+              turns={exercise.turns}
+              recording={exercise.recording ? activity.item.recordings?.[exercise.recording] : undefined}
+            />
+          ) : (
+            <Source exercise={exercise} />
+          )}
+          <Prompt question={q} blank={exercise.type === 'cloze'} result={result} locked={locked} />
+          {!result ? (
+            <>
+              {'input' in q ? (
+                <AnswerInput busy={busy} dictation submit={answer} />
+              ) : (
+                <div className="choices contextChoices">
+                  {choices.map((c) => (
+                    <SpokenChoice key={c} text={c} locked={locked}>
+                      <Choice text={c} disabled={busy || mistake === c} onClick={() => answer(c)} />
+                    </SpokenChoice>
+                  ))}
+                </div>
+              )}
+              {consulted && !hint && !mistake && <small role="status">Kanji help used</small>}
+              {(mistake || hint) && (
+                <div role="status" tabIndex={-1} ref={help} className="clue">
+                  {mistake && <div className="retry">Not quite. Try once more.</div>}
+                  {hint && (
+                    <p className="hint">
+                      <Lightbulb />
+                      <span>
+                        <JapaneseText text={q.hint!} />
+                      </span>
+                      {!locked && <LineAudio text={q.hint!} label="Play hint" />}
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="actions extra">
+                {q.hint && !hint && (
+                  <button className="textBtn" disabled={busy} onClick={() => setHint(true)}>
+                    <Lightbulb /> Hint
+                  </button>
+                )}
+                <button className="textBtn" disabled={busy} onClick={() => finish('missed')}>
+                  Show answer
+                </button>
+              </div>
+            </>
+          ) : (
+            <div ref={feedback} tabIndex={-1} className="feedback" aria-live="polite">
+              <div className={result === 'missed' ? 'retry' : 'success'}>
+                {result === 'missed' ? <Eye /> : <Check />}
+                {result === 'missed'
+                  ? 'Let’s review'
+                  : result === 'assisted'
+                    ? 'Correct with help'
+                    : 'Correct'}
+              </div>
+              <div className="definition" lang={language(q.answer)}>
+                <JapaneseText text={q.answer} /> <LineAudio text={q.answer} label="Play answer" />
+              </div>
+              <p>
+                <JapaneseText text={q.explanation} />{' '}
+                <LineAudio text={q.explanation} label="Play explanation" />
+              </p>
+              {last && <Review exercise={exercise} />}
+              <div className="actions">
+                <button className="outline" disabled={busy} onClick={exit}>
+                  Finish
+                </button>
+                <button className="primary" disabled={busy} onClick={last ? () => next() : advance}>
+                  {last ? 'Next' : 'Next question'} <ArrowRight />
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </main>
+    </LookupHelp.Provider>
   )
 }

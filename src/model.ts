@@ -220,6 +220,8 @@ export function report(profile: Profile) {
 
 export type Activity = {
   item: LibraryItem
+  // A generated exercise still belongs to the source construction above.
+  sentence?: Item
   skill: Skill
   teach?: boolean
   buildIn?: 'ja' | 'en'

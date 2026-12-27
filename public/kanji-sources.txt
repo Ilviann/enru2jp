@@ -1,0 +1,20 @@
+Japanese Tutor · Kanji guide
+
+English meanings, Japanese on and kun readings, classical radical numbers and
+stroke counts come from KANJIDIC2, © James William Breen and the Electronic
+Dictionary Research and Development Group (EDRDG). The compact, filtered
+dictionary table is distributed under Creative Commons Attribution-ShareAlike 4.0.
+https://www.edrdg.org/wiki/KANJIDIC_Project.html
+https://www.edrdg.org/edrdg/licence.html
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Component labels and stroke paths come from KanjiVG, © 2009–2026 Ulrich Apel
+and contributors. The adapted table of visible components and diagrams with
+grouped paths and highlighted radicals is distributed under Creative
+Commons Attribution-ShareAlike 3.0.
+https://kanjivg.tagaini.net/
+https://github.com/KanjiVG/kanjivg/releases
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Each data file includes its source edition. The application adds its own
+examples, associations and study features. The sources do not endorse the app.

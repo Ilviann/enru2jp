@@ -3,6 +3,7 @@ import { Volume2, Square, Play } from 'lucide-react'
 import { hasJapanese, type Turn } from './model'
 const synth = window.speechSynthesis
 function voices() {
+  if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return []
   return (
     synth
       ?.getVoices()
@@ -16,15 +17,31 @@ function japanese() {
 export function useVoice() {
   const [voice, setVoice] = useState(japanese)
   useEffect(() => {
-    const update = () => setVoice(japanese())
+    const update = () => {
+      const current = japanese()
+      // Some browsers hand out fresh wrapper objects after every focus.
+      // Returning to the app should not restart a listening prompt.
+      setVoice((previous) =>
+        previous?.voiceURI === current?.voiceURI &&
+        previous?.lang === current?.lang &&
+        previous?.localService === current?.localService &&
+        previous?.name === current?.name
+          ? previous
+          : current,
+      )
+    }
     synth?.addEventListener('voiceschanged', update)
     window.addEventListener('online', update)
     window.addEventListener('offline', update)
+    window.addEventListener('focus', update)
+    document.addEventListener('visibilitychange', update)
     update()
     return () => {
       synth?.removeEventListener('voiceschanged', update)
       window.removeEventListener('online', update)
       window.removeEventListener('offline', update)
+      window.removeEventListener('focus', update)
+      document.removeEventListener('visibilitychange', update)
     }
   }, [])
   return voice
@@ -138,7 +155,7 @@ export function ConversationAudio({
       void audio.play().catch(fail)
       return
     }
-    const available = voices()
+    const available = voice ? voices() : []
     if (!available.length) {
       finish()
       setError(true)
@@ -193,7 +210,9 @@ export function ConversationAudio({
         <small role="alert">
           {disabled || error
             ? 'Audio unavailable. Skip this exercise to continue.'
-            : 'The recording could not play. Try again with the device voice.'}
+            : voice
+              ? 'The recording could not play. Try again with the device voice.'
+              : 'The recording could not play. Skip this exercise to continue.'}
         </small>
       )}
     </div>
@@ -202,10 +221,14 @@ export function ConversationAudio({
 export function AudioButton({
   text,
   large = false,
+  autoPlay = false,
+  caption = false,
   label = 'Play Japanese audio',
 }: {
   text: string
   large?: boolean
+  autoPlay?: boolean
+  caption?: boolean
   label?: string
 }) {
   const voice = useContext(VoiceContext)
@@ -250,16 +273,22 @@ export function AudioButton({
     }
     synth.speak(msg)
   }
+  useEffect(() => {
+    if (autoPlay && voice) speak(0.94)
+  }, [autoPlay, text, voice])
   if (!voice) return large ? <p>Japanese audio is unavailable. Skip this exercise to continue.</p> : null
   return (
     <span className="audio">
       <button
         type="button"
-        className={'circle ' + (large ? 'large ' : '') + (playing ? 'playing' : '')}
+        className={
+          (caption ? 'outline ' : 'circle ') + (large ? 'large ' : '') + (playing ? 'playing' : '')
+        }
         aria-label={label}
         onClick={() => speak(0.94)}
       >
         <Volume2 />
+        {caption && label}
       </button>
       {large && (
         <button type="button" className="textBtn" onClick={() => speak(0.65)}>
