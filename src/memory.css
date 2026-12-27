@@ -26,6 +26,10 @@
 .memoryIntro .primary {
   margin-bottom: 16px;
 }
+.memoryIntro small {
+  max-width: 52ch;
+  margin-top: 6px;
+}
 .memoryMenu section {
   margin: 32px 0 0;
 }
@@ -60,6 +64,19 @@
 .checkType > svg {
   margin-left: auto;
   color: var(--muted);
+}
+.checkType:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: transparent;
+  box-shadow: none;
+}
+.checkType:disabled .modeIcon {
+  background: #eaeae4;
+  color: inherit;
+}
+.checkType:disabled > svg {
+  width: 16px;
 }
 .checkType:is(:hover, :focus-visible):enabled {
   background: var(--pale);
@@ -173,6 +190,9 @@
   .memoryIntro {
     gap: 12px;
     font-size: 14px;
+  }
+  .memoryIntro small {
+    font-size: 13px;
   }
   .memoryIntro .primary {
     width: 100%;

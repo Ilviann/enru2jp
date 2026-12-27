@@ -914,15 +914,7 @@ function meanings(value: string) {
     .filter(Boolean)
 }
 
-export function answers(item: Item, pool: Item[]) {
-  const size = item.optionCount ?? quizSize
-  // Keep author-supplied distractors, even in older two- and three-option packs.
-  const choices = new Map<string, string>([[choiceKey(item.en), item.en]])
-  function add(value: string) {
-    const key = choiceKey(value)
-    if (key && !choices.has(key)) choices.set(key, value)
-  }
-  item.choices?.forEach(add)
+export function distinctMeaning(item: Item) {
   const senses = new Set(meanings(item.en))
   const prompt = choiceKey(item.jp)
   const excluded = new Set(
@@ -936,6 +928,23 @@ export function answers(item: Item, pool: Item[]) {
     ].map(choiceKey),
   )
   const matchesPrompt = (text: string) => excluded.has(choiceKey(text))
+  return (other: Item) =>
+    !matchesPrompt(other.jp) &&
+    !matchesPrompt(other.kana) &&
+    !other.alternatives?.some(matchesPrompt) &&
+    !meanings(other.en).some((s) => senses.has(s))
+}
+
+export function answers(item: Item, pool: Item[]) {
+  const size = item.optionCount ?? quizSize
+  // Keep author-supplied distractors, even in older two- and three-option packs.
+  const choices = new Map<string, string>([[choiceKey(item.en), item.en]])
+  function add(value: string) {
+    const key = choiceKey(value)
+    if (key && !choices.has(key)) choices.set(key, value)
+  }
+  item.choices?.forEach(add)
+  const valid = distinctMeaning(item)
   function fill(items: Item[]) {
     const groups: Item[][] = [[], [], []]
     for (const i of items) {
@@ -944,9 +953,7 @@ export function answers(item: Item, pool: Item[]) {
     for (const group of groups) {
       for (const i of shuffled(group)) {
         if (choices.size === size) return
-        if (matchesPrompt(i.jp) || matchesPrompt(i.kana) || i.alternatives?.some(matchesPrompt)) continue
-        if (meanings(i.en).some((s) => senses.has(s))) continue
-        add(i.en)
+        if (valid(i)) add(i.en)
       }
     }
   }

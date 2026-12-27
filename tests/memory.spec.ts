@@ -4,6 +4,7 @@ import { starter } from '../src/content'
 import { combinations, phraseAt } from '../src/generation'
 import { checks, inJapanese, kinds, spoken, type Check } from '../src/memory'
 import { exportData, identity, parseData, personal, record, totals, type Item } from '../src/model'
+import { learned, locations, sample, station, studied } from './memoryFixtures'
 import { click, go, openCard, simulatedVoice } from './practice'
 
 function written(label: Locator) {
@@ -18,6 +19,19 @@ async function progress(page: Page) {
   const download = page.waitForEvent('download')
   await click(page, 'Export progress')
   return parseData(JSON.parse(await readFile(await (await download).path(), 'utf8')))
+}
+
+const initial = learned(...studied)
+async function importProgress(page: Page, profile = initial) {
+  await click(page, 'Data')
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'practice.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(exportData(profile))),
+  })
+  await click(page, 'Import')
+  await expect(page.getByText('Progress merged.')).toBeVisible()
+  await click(page, 'Study')
 }
 
 const forms = (item: Item) =>
@@ -35,22 +49,22 @@ test.describe('phone touch controls', () => {
   }, info) => {
     await simulatedVoice(page)
     await go(page)
-    // Prioritize a question with both kanji and kana without fixing its wording.
-    const station = phrases.find((i) => i.jp === '駅はどこですか')!
-    const profile = record(new Map(), station, 'Listening', 'missed')
-    await click(page, 'Data')
-    await page.locator('input[type=file]').setInputFiles({
-      name: 'practice.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(exportData(profile))),
-    })
-    await click(page, 'Import')
-    await expect(page.getByText('Progress merged.')).toBeVisible()
-    await click(page, 'Study')
+    const other = sample('すみません')
+    const profile = record(learned(...locations, other), other, 'Listening', 'independent')
+    await importProgress(page, record(profile, station, 'Listening', 'missed'))
     await page.getByRole('button', { name: 'Memory check' }).tap()
     await page.getByRole('button', { name: 'Audio to Japanese' }).tap()
     const answer = await correctAnswer(page, 'transcribe')
     expect(answer).toMatch(/はどこですか$/)
+    const shown = await page
+      .locator('.choices .answerChoice')
+      .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent))
+    expect(shown.sort()).toEqual(
+      locations
+        .slice(2)
+        .map((w) => w.jp + 'はどこですか')
+        .sort(),
+    )
     const option = page
       .locator('.lookupChoice')
       .filter({ has: page.getByRole('button', { name: answer, exact: true }) })
@@ -106,13 +120,79 @@ async function correctAnswer(page: Page, kind: Check) {
   return match!
 }
 
+test('a new learner sees how to unlock Memory check and can start a lesson offline', async ({
+  page,
+  context,
+}, info) => {
+  await go(page)
+  await click(page, 'Skip assessment')
+  await context.setOffline(true)
+  await click(page, 'Memory check')
+  await expect(page.locator('.checkType:disabled')).toHaveCount(6)
+  await expect(page.locator('.memoryMenu')).toContainText('two familiar answers')
+  await expect(page.locator('.memoryMenu')).toContainText('80% in Reading')
+  await expect(page.locator('.choices')).toHaveCount(0)
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.screenshot({ path: info.outputPath('memory-empty-' + width + '.png'), fullPage: true })
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
+  }
+  await click(page, 'Start practice')
+  await expect(page.getByRole('button', { name: 'Try it' })).toBeVisible()
+  await click(page, 'Finish')
+  await click(page, 'Data')
+  await expect(page.getByRole('button', { name: 'Export progress' })).toBeDisabled()
+})
+
+test('practice unlocks a short check, and only the original retry survives a drop in familiarity', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 360, height: 780 })
+  await simulatedVoice(page)
+  await go(page)
+  await importProgress(page, record(learned(sample('あ')), sample('い'), 'Reading', 'independent'))
+  await click(page, 'Memory check')
+  await expect(page.locator('.checkType:enabled')).toHaveCount(0)
+  await openCard(page, 'い', 'kana')
+  await click(page, 'Practice this')
+  await click(page, 'Try it')
+  await click(page, 'i')
+  await click(page, 'Finish')
+  await click(page, 'Memory check')
+  await expect(page.locator('.checkType:enabled')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Kana to romaji' })).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('memory-partial.png'), fullPage: true })
+  await click(page, 'Mixed check')
+  await expect(page.locator('.sessionTop')).toContainText('1 of 1')
+  const prompt = await written(page.locator('.jp .word'))
+  expect(['あ', 'い']).toContain(prompt)
+  const choices = page.locator('.choices .answerChoice')
+  expect((await choices.allTextContents()).sort()).toEqual(['a', 'i'])
+  await page.screenshot({ path: info.outputPath('memory-short.png'), fullPage: true })
+  await click(page, 'Show answer')
+  await click(page, 'See results')
+  await expect(page.getByRole('button', { name: 'Another round' })).toBeDisabled()
+  await click(page, 'Retry 1')
+  expect(await written(page.locator('.jp .word'))).toBe(prompt)
+  expect((await choices.allTextContents()).sort()).toEqual(['a', 'i'])
+  await click(page, 'Skip')
+  await click(page, 'Choose a check')
+  await expect(page.locator('.checkType:enabled')).toHaveCount(0)
+  await page.reload()
+  await click(page, 'Memory check')
+  await expect(page.locator('.checkType:enabled')).toHaveCount(0)
+  const saved = personal(await progress(page))
+  expect(saved).toHaveLength(2)
+  expect(totals(saved, 'Reading').attempts).toBe(5)
+})
+
 test('Memory check practices all six directions offline with a Japanese device voice and saves each skill', async ({
   page,
   context,
 }, info) => {
   await simulatedVoice(page)
   await go(page)
-  await click(page, 'Skip assessment')
+  await importProgress(page)
   await context.setOffline(true)
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
@@ -165,10 +245,12 @@ test('Memory check practices all six directions offline with a Japanese device v
   await click(page, 'Finish')
   await page.reload()
   const records = personal(await progress(page))
-  expect(totals(records, 'Reading').independent).toBe(3)
+  expect(totals(records, 'Reading').independent).toBe(
+    totals(personal(initial), 'Reading').independent + 3,
+  )
   expect(totals(records, 'Listening').independent).toBe(2)
   expect(totals(records, 'Recall').independent).toBe(1)
-  expect(records.every((row) => starter.items.some((i) => identity(i) === identity(row)))).toBe(true)
+  expect(records.map(identity).sort()).toEqual(studied.map(identity).sort())
 })
 
 test('the text-to-speech switch persists and is independent of furigana and Silent mode', async ({
@@ -176,7 +258,7 @@ test('the text-to-speech switch persists and is independent of furigana and Sile
 }, info) => {
   await simulatedVoice(page)
   await go(page)
-  await click(page, 'Skip assessment')
+  await importProgress(page)
   await click(page, 'Options')
   const speech = page.getByRole('switch', { name: 'Use text-to-speech' })
   const ruby = page.getByRole('switch', { name: 'Show furigana' })
@@ -233,7 +315,7 @@ test('voice availability can change while the menu or a listening question is op
 }) => {
   await simulatedVoice(page)
   await go(page)
-  await click(page, 'Skip assessment')
+  await importProgress(page)
   await page.evaluate(() => {
     document.body.dataset.voice = 'none'
     window.speechSynthesis.dispatchEvent(new Event('voiceschanged'))
@@ -259,8 +341,7 @@ test('voice availability can change while the menu or a listening question is op
   await expect(page.locator('.choices .answerChoice')).toHaveCount(6)
   await expect(page.locator('body')).not.toHaveAttribute('data-stopped', 'yes')
   await click(page, 'Finish')
-  await click(page, 'Data')
-  await expect(page.getByRole('button', { name: 'Export progress' })).toBeDisabled()
+  expect(await progress(page)).toEqual(initial)
 })
 
 test('furigana is a persistent global setting and compound guides work on a first tap offline', async ({
@@ -346,7 +427,6 @@ test('generated examples rotate offline and assembling a variant records its sou
   await click(page, 'Skip assessment')
   await context.setOffline(true)
   await openCard(page, '駅はどこですか', 'construction')
-  const station = phrases.find((i) => i.jp === '駅はどこですか')!
   const generated = forms(station)
   const extra = page.locator('.example').filter({ hasText: 'Same pattern, new words' })
   const jp = extra.locator('[lang=ja]').first()
@@ -386,11 +466,45 @@ test('generated examples rotate offline and assembling a variant records its sou
   expect(result.has(identity({ kind: 'construction', ...phrase }))).toBe(false)
 })
 
+test('Memory check keeps guide suggestions familiar while Library shows the full guide', async ({
+  page,
+}) => {
+  await go(page)
+  await importProgress(
+    page,
+    learned(sample('車', 'kanji'), sample('木', 'kanji'), sample('電車', 'word')),
+  )
+  await click(page, 'Memory check')
+  await click(page, 'Kanji meaning')
+  const prompt = page.locator('.jp .word')
+  const dialog = page.getByRole('dialog')
+  for (let i = 0; i < 2; i++) {
+    const jp = await written(prompt)
+    await prompt.locator('.kanji').click()
+    await expect(dialog).toContainText('Memory aids')
+    await expect(dialog).toContainText('Radical')
+    await expect(dialog.locator('.guideExample')).toHaveCount(0)
+    if (jp === '車') {
+      await expect(dialog.locator('.guideWords .word')).toHaveCount(1)
+      expect(await written(dialog.locator('.guideWords .word'))).toBe('電車')
+    } else {
+      expect(jp).toBe('木')
+      await expect(dialog.locator('.guideWords')).toHaveCount(0)
+    }
+    await click(page, 'Close kanji guide')
+    await click(page, 'Skip')
+  }
+  await click(page, 'Finish')
+  await openCard(page, '車', 'kanji')
+  await page.locator('.expanded .jp .kanji').first().click()
+  await expect(dialog.locator('.guideWords .word')).toHaveCount(2)
+})
+
 test('kanji help, incorrect answers, skips, and retry are distinct in a focused check', async ({
   page,
 }, info) => {
   await go(page)
-  await click(page, 'Skip assessment')
+  await importProgress(page)
   await click(page, 'Memory check')
   await click(page, 'Kanji meaning')
   const first = await correctAnswer(page, 'kanji')
@@ -426,7 +540,8 @@ test('kanji help, incorrect answers, skips, and retry are distinct in a focused 
   await expect(page.locator('.feedback .success')).toHaveText('Correct')
   await click(page, 'Finish')
   const profile = personal(await progress(page))
-  expect(totals(profile, 'Reading').attempts).toBe(5)
-  expect(totals(profile, 'Reading').independent).toBe(2)
+  const before = totals(personal(initial), 'Reading')
+  expect(totals(profile, 'Reading').attempts).toBe(before.attempts + 5)
+  expect(totals(profile, 'Reading').independent).toBe(before.independent + 2)
   expect(profile.find((r) => r.en === first)!.skills.Reading?.assisted).toBe(1)
 })

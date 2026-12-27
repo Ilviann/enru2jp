@@ -12,6 +12,7 @@ import {
   Headphones,
   Languages,
   ListChecks,
+  LockKeyhole,
   RotateCcw,
   ScanText,
   Shuffle,
@@ -23,6 +24,7 @@ import {
   checks,
   kinds,
   memoryRound,
+  type MemoryDeck,
   inJapanese,
   spoken,
   type Check as Kind,
@@ -30,7 +32,7 @@ import {
   type Selection,
 } from './memory'
 import { practiced, type State } from './store'
-import type { LibraryItem, Result } from './model'
+import type { Result } from './model'
 import type { Save } from './Panels'
 
 const descriptions = {
@@ -209,20 +211,26 @@ function Question({
 
 export function MemoryCheck({
   state,
-  pool,
+  deck,
   busy,
   save,
+  practice,
   exit,
 }: {
   state: State
-  pool: LibraryItem[]
+  deck: MemoryDeck
   busy: boolean
   save: Save
+  practice: () => void
   exit: () => void
 }) {
   const voice = !!useContext(VoiceContext)
   const [round, setRound] = useState<Round>()
   const [error, setError] = useState('')
+  const { available } = deck
+  function enabled(kind: Selection) {
+    return available.some((k) => (kind === 'mixed' || k === kind) && (voice || !spoken(k)))
+  }
   function move(next?: Round) {
     stopPlayback()
     setRound(next)
@@ -233,7 +241,7 @@ export function MemoryCheck({
       ? repeat
           .filter((q) => voice || !spoken(q.kind))
           .map((q) => ({ ...q, options: shuffled(q.options) }))
-      : memoryRound(selection, pool, state.profile, voice, round?.questions)
+      : memoryRound(selection, deck, voice, round?.questions)
     if (!questions.length) {
       setError('No matching questions are available in this mode.')
       return
@@ -243,11 +251,19 @@ export function MemoryCheck({
   }
   function checkButton(kind: Kind) {
     const Icon = kind === 'kana' ? null : icons[kind]
+    const ready = enabled(kind)
+    const hint =
+      kind === 'kana'
+        ? 'Learn two different sounds'
+        : kind === 'kanji'
+          ? 'Learn two different meanings'
+          : 'Practice phrases and grammar'
     return (
       <button
         key={kind}
         aria-label={checks[kind].name}
-        disabled={busy || (!voice && spoken(kind))}
+        aria-describedby={'hint-' + kind}
+        disabled={busy || !ready}
         className="sheet checkType"
         onClick={() => begin(kind)}
       >
@@ -256,9 +272,9 @@ export function MemoryCheck({
         </span>
         <span>
           <strong>{checks[kind].name}</strong>
-          <small>{descriptions[kind]}</small>
+          <small id={'hint-' + kind}>{available.includes(kind) ? descriptions[kind] : hint}</small>
         </span>
-        <ChevronRight />
+        {ready ? <ChevronRight /> : <LockKeyhole />}
       </button>
     )
   }
@@ -274,11 +290,26 @@ export function MemoryCheck({
               </button>
               <h1>Memory check</h1>
             </div>
-            <p>Try six questions of one type or mix all {voice ? 'six' : 'four'}.</p>
+            <p>
+              {enabled('mixed')
+                ? 'Review familiar material in up to six questions.'
+                : 'Each check needs two familiar answers.'}
+            </p>
+            {available.length < kinds.length && (
+              <small>
+                An entry is familiar at 80% in Reading. For a grammar card, 80% in Grammar also counts.
+              </small>
+            )}
           </div>
-          <button className="primary" disabled={busy} onClick={() => begin('mixed')}>
-            <Shuffle /> Mixed check
-          </button>
+          {enabled('mixed') ? (
+            <button className="primary" disabled={busy} onClick={() => begin('mixed')}>
+              <Shuffle /> Mixed check
+            </button>
+          ) : (
+            <button className="primary" disabled={busy} onClick={practice}>
+              Start practice <ArrowRight />
+            </button>
+          )}
         </div>
         <section>
           <h2>Reading and translation</h2>
@@ -389,14 +420,13 @@ export function MemoryCheck({
             <RotateCcw /> Retry {review.length}
           </button>
         )}
-        <button
-          className="primary"
-          disabled={!voice && selection !== 'mixed' && spoken(selection)}
-          onClick={() => begin(selection)}
-        >
+        <button className="primary" disabled={!enabled(selection)} onClick={() => begin(selection)}>
           Another round <ArrowRight />
         </button>
       </div>
+      {!enabled(selection) && (selection === 'mixed' || !available.includes(selection)) && (
+        <p className="voiceNote">Keep practicing to get two familiar answers for another round.</p>
+      )}
       {error && <p role="alert">{error}</p>}
     </main>
   )

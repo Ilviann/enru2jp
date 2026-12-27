@@ -101,16 +101,20 @@ const verbs: [string, keyof typeof endings, string, string, string][] = [
   ['勉強[べんきょう]', 'suru', 'study', 'studying', 'studied'],
   ['働[はたら]', 'く', 'work', 'working', 'worked'],
 ]
+// Keep the lemma and conjugation used to author each form. Memory check
+// can verify a substitution without trying to reverse Japanese inflections.
+export const verbForms = new Map<string, { word: string; form: string }>()
 function form(
   stem: 'plain' | 'polite' | 'negative' | 'te' | 'past',
   suffix = '',
   tense: 'base' | 'ing' | 'past' = 'base',
 ): Slot {
   const index = { plain: 0, polite: 1, negative: 2, te: 3, past: 4 }[stem]
-  return verbs.map(([base, group, present, continuous, past]) => [
-    base + endings[group][index] + suffix,
-    { base: present, ing: continuous, past }[tense],
-  ])
+  return verbs.map(([base, group, present, continuous, past]) => {
+    const text = base + endings[group][index] + suffix
+    if (stem !== 'plain') verbForms.set(text, { word: base + endings[group][0], form: stem + suffix })
+    return [text, { base: present, ing: continuous, past }[tense]]
+  })
 }
 const daily = words(
   '毎朝[まいあさ]=every morning / 毎日[まいにち]=every day / 毎晩[まいばん]=every evening',

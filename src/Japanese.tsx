@@ -17,17 +17,20 @@ type Term = Pick<Item, 'jp' | 'kana'>
 type Target = { glyph: string; term?: Term }
 const Guide = createContext<{
   show: boolean
+  showExamples: boolean
   current?: string
   open: (target: Target, quiet: boolean) => void
-}>({ show: true, open: () => {} })
+}>({ show: true, showExamples: true, open: () => {} })
 export const LookupHelp = createContext<{ used?: () => void; quiet?: boolean }>({})
 
 export function JapaneseProvider({
   show,
+  showExamples = true,
   items,
   children,
 }: {
   show: boolean
+  showExamples?: boolean
   items: Item[]
   children: ReactNode
 }) {
@@ -35,12 +38,13 @@ export function JapaneseProvider({
   const value = useMemo(
     () => ({
       show,
+      showExamples,
       open(target: Target, quiet: boolean) {
         stopPlayback()
         setDialog({ target, quiet })
       },
     }),
-    [show],
+    [show, showExamples],
   )
   const voice = useContext(VoiceContext)
   return (
@@ -190,7 +194,7 @@ function KanjiDialog({ initial, items, close }: { initial: Target; items: Item[]
   const dialog = useRef<HTMLDialogElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const dismiss = useRef<HTMLButtonElement>(null)
-  const show = useContext(Guide).show
+  const guide = useContext(Guide)
   const open = (next: Target) => {
     if (next.glyph !== current.glyph) {
       stopPlayback()
@@ -255,7 +259,7 @@ function KanjiDialog({ initial, items, close }: { initial: Target; items: Item[]
         {!tables && !failed ? (
           <p role="status">Looking up {current.glyph}…</p>
         ) : (
-          <Guide.Provider value={{ show, open, current: current.glyph }}>
+          <Guide.Provider value={{ ...guide, open, current: current.glyph }}>
             <KanjiEntry
               key={current.glyph}
               target={current}
@@ -290,6 +294,7 @@ function ReadingRow({ title, readings }: { title: string; readings: string[] }) 
   )
 }
 function KanjiEntry({ target, items, tables }: { target: Target; items: Item[]; tables: Tables }) {
+  const { showExamples } = useContext(Guide)
   const { glyph, term } = target
   const info = lookup(glyph, tables, items)
   const {
@@ -411,7 +416,7 @@ function KanjiEntry({ target, items, tables }: { target: Target; items: Item[]; 
           ))}
         </section>
       )}
-      {card && !words.length && (
+      {showExamples && card && !words.length && (
         <div className="guideExample">
           <div lang="ja">
             <JapaneseText text={card.example} readings={card.readings} />{' '}

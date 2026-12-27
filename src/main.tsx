@@ -27,6 +27,7 @@ import { Study } from './Study'
 import { JapaneseProvider } from './Japanese'
 import { ContextStudy } from './ContextStudy'
 import { MemoryCheck } from './MemoryCheck'
+import { prepareMemory } from './memory'
 import { stopPlayback, useVoice, VoiceContext } from './audio'
 import { version } from '../package.json'
 import '@fontsource-variable/dm-sans'
@@ -163,6 +164,11 @@ function App() {
     () => (state ? throughTarget(state.profile) : []),
     [throughTarget, state?.profile],
   )
+  const reviewing = memory && !current
+  const deck = useMemo(
+    () => (reviewing && state ? prepareMemory(pool, state.profile, items) : undefined),
+    [reviewing, pool, state?.profile, items],
+  )
   useEffect(() => {
     db.read()
       .then((data) => {
@@ -249,7 +255,7 @@ function App() {
         </div>
       )}
       <VoiceContext.Provider value={voice}>
-        <JapaneseProvider items={items} show={state.showFurigana}>
+        <JapaneseProvider items={deck?.learned ?? items} show={state.showFurigana} showExamples={!deck}>
           <div className="wrap body">
             {current ? (
               <Lesson
@@ -273,12 +279,13 @@ function App() {
                 next={next}
                 exit={() => navigate('Study')}
               />
-            ) : memory ? (
+            ) : deck ? (
               <MemoryCheck
                 state={state}
-                pool={pool}
+                deck={deck}
                 save={save}
                 busy={saving}
+                practice={recommend}
                 exit={() => navigate('Study')}
               />
             ) : page === 'Progress' ? (

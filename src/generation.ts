@@ -96,6 +96,17 @@ export const generatorSchema = template.refine(
   'Check slot references, readings, tiles and distinct translations.',
 )
 
+export function variation(item: Item, phrase: ReturnType<typeof phraseAt>): Item {
+  // Authored wrong answers and alternate orders are specific to the original.
+  return {
+    ...item,
+    ...phrase,
+    choices: undefined,
+    alternatives: undefined,
+    alternativeParts: undefined,
+  }
+}
+
 export function newPhrase(item: Item, previous?: string): Item | undefined {
   const g = item.generator
   if (!g) return
@@ -109,14 +120,7 @@ export function newPhrase(item: Item, previous?: string): Item | undefined {
   for (let i = 0; i < count; i++) {
     const phrase = phraseAt(g, (start + i) % count)
     if (exclude.has(normalized(phrase.jp))) continue
-    // Authored wrong answers and alternate orders are specific to the original.
-    return {
-      ...item,
-      ...phrase,
-      choices: undefined,
-      alternatives: undefined,
-      alternativeParts: undefined,
-    }
+    return variation(item, phrase)
   }
 }
 
