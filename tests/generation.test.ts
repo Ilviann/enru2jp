@@ -3,8 +3,18 @@ import assert from 'node:assert/strict'
 import { starter } from '../src/content'
 import { assembly, matchesAssembly } from '../src/assembly'
 import { asExample, combinations, generatorSchema, newPhrase, phraseAt, vary } from '../src/generation'
-import { choiceKey, exportData, identity, packSchema, readingParts, type Item } from '../src/model'
+import { dailyActivity } from '../src/memoryPhrases'
+import {
+  choiceKey,
+  exportData,
+  identity,
+  packSchema,
+  readingParts,
+  record,
+  type Item,
+} from '../src/model'
 import { initial, practiced } from '../src/store'
+import { all, learned, sample } from './memoryFixtures'
 
 const cards: Item[] = starter.items.filter((i) => i.kind === 'construction')
 const station = cards.find((i) => i.jp === '駅はどこですか')!
@@ -106,6 +116,104 @@ test('variation keeps placement, authored practice and portable progress anchore
   const file = exportData(state.profile)
   assert.equal(file.elements.find((s) => s.kind === 'syntax')?.skills.Grammar?.attempts, 1)
   assert.doesNotMatch(JSON.stringify(file), /generator|slots|parts/)
+})
+
+test('daily lessons introduce missing words before a new or previously attempted sentence', () => {
+  const topic = sample('今日は休みです')
+  const today = sample('今日', 'word')
+  const dayOff = sample('休み', 'word')
+  const lesson = { item: topic, skill: 'Reading' as const, teach: true }
+  const build = { item: topic, skill: 'Grammar' as const }
+  let early = record(new Map(), topic, 'Reading', 'independent')
+  early = record(record(early, topic, 'Grammar', 'independent'), topic, 'Grammar', 'missed')
+  for (const [activity, profile] of [
+    [lesson, new Map()],
+    [build, early],
+  ] as const) {
+    const first = dailyActivity(activity, all, profile)
+    assert.deepEqual(first, { item: today, skill: 'Reading', teach: true })
+    const one = record(profile, today, 'Reading', 'independent')
+    assert.deepEqual(dailyActivity(activity, all, one), { item: dayOff, skill: 'Reading', teach: true })
+    const both = record(one, dayOff, 'Reading', 'independent')
+    assert.equal(dailyActivity(activity, all, both), activity)
+    // Missing or ineligible definitions cannot be taught out of the full catalog.
+    assert.equal(dailyActivity(activity, [topic], profile, all), activity)
+  }
+})
+
+test('daily sentence building rehearses the taught wording until it can verify a variation', () => {
+  const topic = sample('今日は休みです')
+  const thursday = sample('木曜日', 'word')
+  const dayOff = sample('休み', 'word')
+  const today = sample('今日', 'word')
+  const original = structuredClone(topic.generator)
+  for (const buildIn of ['ja', 'en'] as const) {
+    const activity = { item: topic, skill: 'Grammar' as const, buildIn }
+    for (const profile of [
+      learned(topic),
+      learned(topic, dayOff),
+      learned(topic, thursday),
+      record(learned(topic, dayOff), thursday, 'Reading', 'independent'),
+      record(learned(thursday, dayOff, today), topic, 'Reading', 'independent'),
+    ]) {
+      assert.equal(dailyActivity(activity, all, profile), activity)
+    }
+    const profile = learned(topic, thursday, dayOff)
+    const safe = dailyActivity(activity, all, profile)
+    assert.equal(safe.item, topic)
+    assert.equal(safe.buildIn, buildIn)
+    assert.equal(safe.sentence?.en, 'Thursday is a day off')
+    assert.deepEqual(safe.sentence?.parts, ['木曜日', 'は', '休み', 'です'])
+    assert.equal(dailyActivity(activity, [topic, thursday], profile, all), activity)
+    assert.equal(dailyActivity({ ...activity, teach: true }, all, profile).sentence, undefined)
+    assert.equal(dailyActivity({ ...activity, skill: 'Reading' }, all, profile).sentence, undefined)
+    assert.deepEqual(topic.generator, original)
+  }
+})
+
+test('a longer noun phrase unlocks only with the linking grammar and every word', () => {
+  const topic = sample('今日は休みです')
+  const link = sample('これは母のかばんです')
+  const words = ['木曜日', '試験', '日'].map((jp) => sample(jp, 'word'))
+  const activity = { item: topic, skill: 'Grammar' as const }
+  for (const missing of [link, ...words]) {
+    const rest = [topic, link, ...words].filter((card) => card !== missing)
+    const profile = learned(...rest, sample('日', 'kanji'))
+    assert.equal(dailyActivity(activity, all, profile), activity)
+    assert.equal(
+      dailyActivity(activity, all, record(profile, missing, 'Reading', 'independent')),
+      activity,
+    )
+  }
+  const profile = learned(topic, link, ...words)
+  const complete = dailyActivity(activity, all, profile)
+  assert.equal(complete.sentence?.en, 'Thursday is the day of the exam')
+  assert.equal(complete.sentence?.kana, 'もくようびはしけんのひです')
+  assert.deepEqual(complete.sentence?.parts, ['木曜日', 'は', '試験', 'の', '日', 'です'])
+  assert.equal(dailyActivity(activity, [topic, ...words], profile, all), activity)
+  const withoutPattern = new Map(profile)
+  withoutPattern.delete(identity({ kind: 'syntax', jp: link.pattern!, kana: '' }))
+  assert.equal(dailyActivity(activity, all, withoutPattern), activity)
+})
+
+test('recommendations cannot recreate a locked card or use a word with an unknown reading', () => {
+  const model = sample('駅はどこですか')
+  const treasure = sample('宝箱', 'word')
+  const where = sample('どこ', 'word')
+  const school = sample('学校', 'word')
+  const other = sample('宝箱はどこですか')
+  const activity = { item: model, skill: 'Grammar' as const }
+  const pool = [model, treasure, where, school]
+  const catalog = [...pool, other]
+  const profile = learned(model, treasure, where)
+  assert.equal(dailyActivity(activity, pool, profile, catalog), activity)
+  const wrong = learned(model, treasure, where, { ...school, kana: 'がくこう' })
+  assert.equal(dailyActivity(activity, pool, wrong, catalog), activity)
+  const complete = learned(...pool)
+  assert.equal(dailyActivity(activity, pool, complete, catalog).sentence?.jp, '学校はどこですか')
+  const missingPattern = new Map(complete)
+  missingPattern.delete(identity({ kind: 'syntax', jp: model.pattern!, kana: '' }))
+  assert.equal(dailyActivity(activity, pool, missingPattern, catalog), activity)
 })
 
 test('imported generators reject unsafe or ambiguous substitutions and work with both tile directions', () => {

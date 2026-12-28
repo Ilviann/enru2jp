@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { choose, modes, identity, type Activity, type Mode } from './model'
 import { placement, catalog, preparePractice } from './content'
-import { vary } from './generation'
+import { dailyActivity } from './memoryPhrases'
 import { practiced, storage, type State } from './store'
 import { DataPanel, Library, Overview, Progress, StudyOptions, Target, type Save } from './Panels'
 import { Options, SyncControl } from './SyncControls'
@@ -215,15 +215,19 @@ function App() {
     setPage(p)
     goTop()
   }
-  function start(activity: Activity, assessing = false) {
+  function start(activity: Activity, assessing = false, scheduled = activity.item) {
     stopPlayback()
     setCurrent({ activity, assessing, index: index + 1 })
     setIndex(index + 1)
-    setRecent([identity(activity.item), ...recent].slice(0, 3))
+    // Skipping a vocabulary introduction should also defer its sentence.
+    const deferred = scheduled === activity.item ? [] : [identity(scheduled)]
+    setRecent([identity(activity.item), ...deferred, ...recent].slice(0, 3))
     goTop()
   }
-  const recommend = () =>
-    start(vary(choose(pool, state.profile, state.mode, !!voice, recent, Date.now(), state.target)))
+  const recommend = () => {
+    const activity = choose(pool, state.profile, state.mode, !!voice, recent, Date.now(), state.target)
+    start(dailyActivity(activity, pool, state.profile, items), false, activity.item)
+  }
   const begin = () =>
     ready ? recommend() : start({ item: placement[state.placementStep], skill: 'Reading' }, true)
   const next = (override?: Activity) => {

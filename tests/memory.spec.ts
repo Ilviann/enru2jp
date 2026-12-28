@@ -3,7 +3,16 @@ import { readFile } from 'node:fs/promises'
 import { starter } from '../src/content'
 import { combinations, phraseAt } from '../src/generation'
 import { checks, inJapanese, kinds, spoken, type Check } from '../src/memory'
-import { exportData, identity, parseData, personal, record, totals, type Item } from '../src/model'
+import {
+  exportData,
+  identity,
+  parseData,
+  personal,
+  record,
+  totals,
+  type Item,
+  type Profile,
+} from '../src/model'
 import { learned, locations, sample, station, studied } from './memoryFixtures'
 import { click, go, openCard, simulatedVoice } from './practice'
 
@@ -53,6 +62,7 @@ test.describe('phone touch controls', () => {
     const profile = record(learned(...locations, other), other, 'Listening', 'independent')
     await importProgress(page, record(profile, station, 'Listening', 'missed'))
     await page.getByRole('button', { name: 'Memory check' }).tap()
+    await page.getByRole('button', { name: 'Phrases', exact: true }).tap()
     await page.getByRole('button', { name: 'Audio to Japanese' }).tap()
     const answer = await correctAnswer(page, 'transcribe')
     expect(answer).toMatch(/はどこですか$/)
@@ -129,8 +139,8 @@ test('a new learner sees how to unlock Memory check and can start a lesson offli
   await context.setOffline(true)
   await click(page, 'Memory check')
   await expect(page.locator('.checkType:disabled')).toHaveCount(6)
-  await expect(page.locator('.memoryMenu')).toContainText('two familiar answers')
-  await expect(page.locator('.memoryMenu')).toContainText('80% in Reading')
+  await expect(page.locator('.memoryMenu')).toContainText('two distinct answers')
+  await expect(page.locator('.memoryMenu')).toContainText('Reading score of at least 50%')
   await expect(page.locator('.choices')).toHaveCount(0)
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
@@ -144,13 +154,13 @@ test('a new learner sees how to unlock Memory check and can start a lesson offli
   await expect(page.getByRole('button', { name: 'Export progress' })).toBeDisabled()
 })
 
-test('practice unlocks a short check, and only the original retry survives a drop in familiarity', async ({
+test('practice unlocks a short check, and only the original retry survives a drop in score', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 360, height: 780 })
   await simulatedVoice(page)
   await go(page)
-  await importProgress(page, record(learned(sample('あ')), sample('い'), 'Reading', 'independent'))
+  await importProgress(page, record(learned(sample('あ')), sample('い'), 'Reading', 'missed'))
   await click(page, 'Memory check')
   await expect(page.locator('.checkType:enabled')).toHaveCount(0)
   await openCard(page, 'い', 'kana')
@@ -184,6 +194,111 @@ test('practice unlocks a short check, and only the original retry survives a dro
   const saved = personal(await progress(page))
   expect(saved).toHaveLength(2)
   expect(totals(saved, 'Reading').attempts).toBe(5)
+})
+
+test('imported beginner progress supports kana rounds and focused word checks offline', async ({
+  page,
+  context,
+}, info) => {
+  const kana = [...'あいうえおきアイウエオシ'].map((jp) => sample(jp, 'kana'))
+  const words = ['駅', '電車', '鍵', '入口', '出口', '宝箱'].map((jp) => sample(jp, 'word'))
+  let profile: Profile = new Map()
+  for (const item of [...kana, ...words, sample('すみません'), sample('水をください')])
+    profile = record(profile, item, 'Reading', 'independent')
+  await simulatedVoice(page)
+  await go(page)
+  await importProgress(page, profile)
+  await context.setOffline(true)
+  await page.reload()
+  await click(page, 'Memory check')
+  await expect(page.locator('.memoryIntro')).toContainText('12 kana · 6 words · 2 phrases')
+  await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true')
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.screenshot({ path: info.outputPath('memory-words-' + width + '.png'), fullPage: true })
+    expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width)
+  }
+  const seen = new Set<string>()
+  for (const start of ['Kana to romaji', 'Another round']) {
+    await click(page, start)
+    for (let i = 0; i < 6; i++) {
+      await expect(page.locator('.sessionTop')).toContainText(i + 1 + ' of 6')
+      seen.add(await written(page.locator('.jp .word')))
+      await click(page, 'Skip')
+    }
+  }
+  expect(seen).toEqual(new Set(kana.map((i) => i.jp)))
+  await click(page, 'Choose a check')
+  await click(page, 'Words')
+  await click(page, 'English to Japanese')
+  await expect(page.locator('.sessionTop')).toContainText('1 of 6')
+  const prompt = await page.locator('.cue').innerText()
+  const correct = words.find((word) => word.en === prompt)!
+  for (const word of words)
+    await expect(
+      page.locator('.choices').getByRole('button', { name: word.jp, exact: true }),
+    ).toBeVisible()
+  await page.screenshot({ path: info.outputPath('memory-translate-word.png'), fullPage: true })
+  await click(page, correct.jp)
+  await expect(page.locator('.feedback .success')).toHaveText('Correct')
+  await click(page, 'Finish')
+  await click(page, 'Memory check')
+  await click(page, 'Words')
+  await click(page, 'Audio to English')
+  await expect(page.locator('body')).toHaveAttribute('data-said', /^[ぁ-ゖ]+$/u)
+  const sound = await page.locator('body').getAttribute('data-said')
+  const heard = words.find((word) => word.kana === sound)!
+  await click(page, 'Replay word')
+  await click(page, heard.en)
+  await expect(page.locator('.feedback .success')).toHaveText('Correct')
+  await click(page, 'Finish')
+  const saved = await progress(page)
+  expect(saved.get(identity(correct))?.skills.Recall?.independent).toBe(1)
+  expect(saved.get(identity(heard))?.skills.Listening?.independent).toBe(1)
+  expect(personal(saved)).toHaveLength(kana.length + words.length + 2)
+})
+
+test('Start practice teaches missing topic words first and respects a skipped introduction', async ({
+  page,
+  context,
+}) => {
+  const topic = sample('今日は休みです')
+  await go(page)
+  await importProgress(page, record(new Map(), topic, 'Reading', 'independent'))
+  await page.getByRole('button', { name: /Silent/ }).click()
+  await context.setOffline(true)
+  await click(page, 'Start practice')
+  await expect(page.locator('.detail .definition')).toHaveText('Today')
+  await click(page, 'Skip')
+  await expect(page.locator('.detail .definition')).not.toHaveText('Today')
+  await click(page, 'Finish')
+  expect(personal(await progress(page))).toHaveLength(1)
+})
+
+test('Start practice rehearses the taught sentence before generating new combinations', async ({
+  page,
+  context,
+}) => {
+  const topic = sample('今日は休みです')
+  let profile = record(new Map(), topic, 'Reading', 'independent')
+  for (const jp of ['今日', '休み'])
+    profile = record(profile, sample(jp, 'word'), 'Reading', 'independent')
+  profile = record(profile, sample('休み', 'word'), 'Recall', 'independent')
+  await go(page)
+  await importProgress(page, profile)
+  await page.getByRole('button', { name: /Silent/ }).click()
+  await context.setOffline(true)
+  await click(page, 'Start practice')
+  await expect(page.locator('.exercise h1')).toHaveText('Build the sentence in Japanese')
+  await expect(page.locator('.cue')).toHaveText('Today is a day off')
+  const tiles = page.getByRole('group', { name: 'Available tiles' })
+  for (const name of topic.parts!) await tiles.getByRole('button', { name, exact: true }).click()
+  await click(page, 'Check answer')
+  await expect(page.locator('.feedback .success')).toHaveText('Correct')
+  await click(page, 'Finish')
+  const saved = await progress(page)
+  expect(saved.get(identity(topic))?.skills.Grammar?.independent).toBe(1)
+  expect(personal(saved)).toHaveLength(3)
 })
 
 test('Memory check practices all six directions offline with a Japanese device voice and saves each skill', async ({

@@ -2,7 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { answers, catalog, preparePractice } from '../src/content'
 import { checks, inJapanese, kinds, memoryRound, prepareMemory, spoken } from '../src/memory'
-import { choiceKey, identity, record, type LibraryItem, type Pack, type Profile } from '../src/model'
+import {
+  choiceKey,
+  exportData,
+  identity,
+  isFamiliar,
+  parseData,
+  record,
+  type LibraryItem,
+  type Pack,
+  type Profile,
+} from '../src/model'
 import { all, learned, locations, sample, station, studied } from './memoryFixtures'
 
 const deck = prepareMemory(all, learned(...studied))
@@ -55,22 +65,112 @@ test('focused rounds use distinct questions and unambiguous options, including b
   }
 })
 
-test('empty profiles, recent introductions and practice in other skills never unlock a check', () => {
+test('empty profiles, help, misses and practice in other skills never unlock a check', () => {
   let profile: Profile = new Map()
   for (const kind of [...kinds, 'mixed'] as const)
     assert.deepEqual(memoryRound(kind, prepareMemory(all, profile), true), [])
   for (const item of studied) {
-    profile = record(profile, item, 'Reading', 'independent')
+    profile = record(profile, item, 'Reading', 'assisted')
     profile = record(profile, item, 'Listening', 'independent')
     profile = record(profile, item, 'Listening', 'independent')
   }
   profile = record(profile, sample('山'), 'Reading', 'assisted')
   profile = record(profile, sample('あ'), 'Reading', 'missed')
   assert.deepEqual(prepareMemory(all, profile).available, [])
-  // The domain, theme and shared pattern may be strong after one attempt per card.
-  for (const item of [station, sample('宝箱はどこですか')])
-    profile = record(profile, item, 'Grammar', 'independent')
+  // Strong shared progress cannot stand in for the individual cards.
+  const other = sample('宝箱はどこですか')
+  const aggregate = learned(station, other)
+  aggregate.delete(identity(station))
+  aggregate.delete(identity(other))
+  profile = new Map([...profile, ...aggregate])
   assert.deepEqual(prepareMemory(all, profile).available, [])
+})
+
+test('a first independent answer unlocks review before mastery, including after import', () => {
+  const kana = [...'あいうえおきアイウエオシ'].map((jp) => sample(jp, 'kana'))
+  const kanji = [...'山木森林人一'].map((jp) => sample(jp, 'kanji'))
+  const words = ['駅', '電車', 'どこ', '鍵', '音楽', '出口', '入口', '町', '切符', '本', '傘', '右'].map(
+    (jp) => sample(jp, 'word'),
+  )
+  const phrases = [station, sample('すみません'), sample('水をください'), sample('ありがとうございます')]
+  let profile: Profile = new Map()
+  for (const item of [sample('き'), sample('音楽')]) profile = record(profile, item, 'Reading', 'missed')
+  for (const item of [...kana, ...kanji, ...words, ...phrases]) {
+    profile = record(profile, item, item === station ? 'Grammar' : 'Reading', 'independent')
+    assert.ok(!isFamiliar(profile.get(identity(item))!))
+  }
+  const imported = parseData(exportData(profile))
+  const menu = prepareMemory(all, imported)
+  assert.deepEqual(menu.available, kinds)
+  assert.equal(menu.learned.length, kana.length + kanji.length + words.length + phrases.length)
+  const mixed = memoryRound('mixed', menu, false)
+  assert.deepEqual(
+    mixed.map(({ source }) => (source.kind === 'construction' ? 'phrase' : source.kind)).sort(),
+    ['kana', 'kanji', 'phrase', 'word'],
+  )
+  for (const [kind, focus, eligible] of [
+    ['kana', menu, kana],
+    ['read', menu.words, words],
+  ] as const) {
+    const first = memoryRound(kind, focus, false)
+    const second = memoryRound(kind, focus, false, first)
+    assert.equal(first.length, 6)
+    assert.equal(second.length, 6)
+    assert.deepEqual(new Set([...first, ...second].map((q) => q.source)), new Set(eligible))
+    if (kind === 'kana') {
+      for (const round of [first, second])
+        assert.equal(round.filter((q) => /\p{Script=Katakana}/u.test(q.item.jp)).length, 3)
+    }
+  }
+  for (const kind of directions) {
+    const round = memoryRound(kind, menu, true)
+    assert.equal(round.length, 6)
+    assert.equal(round.filter((q) => q.source.kind === 'word').length, 3)
+    for (const q of round) {
+      const pool = q.source.kind === 'word' ? words : phrases
+      assert.equal(q.source, q.item)
+      for (const option of q.options)
+        assert.ok(pool.some((item) => (inJapanese(kind) ? item.jp : item.en) === option.text))
+    }
+  }
+  assert.deepEqual(imported, profile)
+})
+
+test('word checks respect readings, synonyms, skill evidence, prerequisites and level limits', () => {
+  const exam = { ...sample('試験', 'word'), choices: ['Untaught', 'Unseen'] }
+  const synonym = sample('テスト', 'word')
+  const homophones = [
+    sample('橋', 'word'),
+    { ...sample('橋', 'word'), key: undefined, jp: '箸', en: 'Chopsticks' },
+  ]
+  const peer = sample('宝箱', 'word')
+  const blocked = { ...sample('本', 'word'), requires: [{ pattern: 'Advanced' }] }
+  const high = { ...sample('町', 'word'), level: 'N3' as const }
+  const heard = sample('切符', 'word')
+  const entries = [exam, synonym, ...homophones, peer, blocked, high, heard]
+  let profile = learned(...entries.slice(0, -1))
+  profile = record(record(profile, heard, 'Listening', 'independent'), heard, 'Listening', 'independent')
+  for (const pair of [
+    [exam, synonym],
+    homophones,
+    all.filter((i) => i.jp === '一日' && i.kind === 'word'),
+  ])
+    assert.deepEqual(prepareMemory(pair, learned(...pair)).available, [])
+  const menu = prepareMemory(preparePractice(entries, 'N5')(profile), profile, entries)
+  assert.deepEqual(menu.available, directions)
+  assert.deepEqual(menu.phrases.available, [])
+  for (const kind of directions) {
+    const round = memoryRound(kind, menu, true)
+    assert.equal(round.length, 5)
+    const q = round.find((q) => q.source === exam)!
+    const options = textOptions(q)
+    assert.equal(options.length, 3)
+    assert.ok(options.includes(inJapanese(kind) ? peer.jp : peer.en))
+    assert.ok(!options.includes(inJapanese(kind) ? synonym.jp : synonym.en))
+    for (const question of round)
+      for (const option of question.options)
+        assert.ok(entries.slice(0, 5).some((i) => option.text === (inJapanese(kind) ? i.jp : i.en)))
+  }
 })
 
 test('symbol checks shrink to distinct familiar answers and never borrow free-form or starter distractors', () => {
@@ -130,6 +230,10 @@ test('an equivalent kana spelling, alias or translation cannot stand in for a wr
   assert.deepEqual(prepareMemory(peers.slice(0, 2), learned(...peers)).available, [])
 })
 
+// Supporting vocabulary can now unlock its own check even when a sentence
+// cannot be generated. Inspect the same Phrases filter as the learner.
+const phraseDeck = (...args: Parameters<typeof prepareMemory>) => prepareMemory(...args).phrases
+
 test('generated prompts and options need a familiar source, pattern, fixed words and substitutions', () => {
   const [model, where, school, park] = locations
   const allowed = [model, where, school, park]
@@ -139,11 +243,11 @@ test('generated prompts and options need a familiar source, pattern, fixed words
   const noSource = new Map(profile)
   noSource.delete(identity(model))
   for (const incomplete of [noPattern, noSource, learned(model, school, park), learned(model, where)]) {
-    assert.deepEqual(prepareMemory(all, incomplete).available, [])
+    assert.deepEqual(phraseDeck(all, incomplete).available, [])
     // A second learned phrase enables the check but never the rejected generator.
     const extra = sample('すみません')
     const withPeer = new Map([...incomplete, ...learned(extra)])
-    const menu = prepareMemory(all, withPeer)
+    const menu = phraseDeck(all, withPeer)
     if (incomplete === noSource) assert.deepEqual(menu.available, [])
     else
       for (const kind of directions) {
@@ -156,7 +260,7 @@ test('generated prompts and options need a familiar source, pattern, fixed words
         }
       }
   }
-  const menu = prepareMemory(all, profile)
+  const menu = phraseDeck(all, profile)
   for (const kind of directions) {
     const [q] = memoryRound(kind, menu, true)
     assert.equal(q.source, model)
@@ -181,12 +285,12 @@ test('two-slot generators use only learned combinations and clamp to a single sa
   const mother = sample('母', 'word')
   const father = sample('父', 'word')
   const doctor = sample('医者', 'word')
-  assert.deepEqual(prepareMemory(all, learned(source, mother, father)).available, [])
-  const small = prepareMemory(all, learned(source, mother, doctor))
+  assert.deepEqual(phraseDeck(all, learned(source, mother, father)).available, [])
+  const small = phraseDeck(all, learned(source, mother, doctor))
   const [q] = memoryRound('translate', small, true)
   assert.equal(q.item.jp, '母は医者です')
   assert.deepEqual(textOptions(q), [source.jp, '母は医者です'].sort())
-  const larger = prepareMemory(all, learned(source, mother, father, doctor))
+  const larger = phraseDeck(all, learned(source, mother, father, doctor))
   assert.deepEqual(
     textOptions(memoryRound('translate', larger, true)[0]),
     [source.jp, '母は医者です', '父は医者です'].sort(),
@@ -214,14 +318,14 @@ test('word readings, installed entries and unchanged grammar are required even f
   const wrong = sameSpelling.find((i) => i.kana === 'ついたち')!
   const snow = sample('雪', 'word')
   const pool = [custom, snow, ...sameSpelling]
-  assert.deepEqual(prepareMemory(pool, learned(source, snow, wrong)).available, [])
+  assert.deepEqual(phraseDeck(pool, learned(source, snow, wrong)).available, [])
   const profile = learned(source, snow, correct)
-  assert.deepEqual(prepareMemory([custom, snow], profile).available, [])
-  const menu = prepareMemory(pool, profile)
+  assert.deepEqual(phraseDeck([custom, snow], profile).available, [])
+  const menu = phraseDeck(pool, profile)
   assert.equal(memoryRound('read', menu, true)[0].item.kana, 'いちにちはゆきでした')
   for (const jp of ['{0}|も|{1}|でした', '{0}|は|{1}|です', '{0}|は|{1}|だった']) {
     const changed = { ...custom, generator: { ...custom.generator!, jp } }
-    assert.deepEqual(prepareMemory([changed, snow, correct], profile).available, [])
+    assert.deepEqual(phraseDeck([changed, snow, correct], profile).available, [])
   }
   const multi = {
     ...custom,
@@ -236,7 +340,7 @@ test('word readings, installed entries and unchanged grammar are required even f
       ],
     },
   } as LibraryItem
-  assert.deepEqual(prepareMemory([multi, snow, correct], profile).available, [])
+  assert.deepEqual(phraseDeck([multi, snow, correct], profile).available, [])
 })
 
 test('a fixed verb needs a familiar dictionary entry and a kanji card cannot teach a word', () => {
@@ -249,8 +353,8 @@ test('a fixed verb needs a familiar dictionary entry and a kanji card cannot tea
     [source, bus, stationKanji, go],
     [source, bus, stationWord],
   ])
-    assert.deepEqual(prepareMemory(all, learned(...partial)).available, [])
-  const [q] = memoryRound('translate', prepareMemory(all, learned(source, bus, stationWord, go)), true)
+    assert.deepEqual(phraseDeck(all, learned(...partial)).available, [])
+  const [q] = memoryRound('translate', phraseDeck(all, learned(source, bus, stationWord, go)), true)
   assert.equal(q.item.jp, 'バスで駅に行きます')
 })
 
@@ -260,8 +364,8 @@ test('every starter model needs learned vocabulary and keeps its verified transl
   let varied = 0
   for (const model of all.filter((i) => i.generator)) {
     const sourceOnly = learned(model)
-    assert.deepEqual(prepareMemory(all, sourceOnly).available, [], model.jp)
-    const menu = prepareMemory(all, new Map([...sourceOnly, ...vocabulary]))
+    assert.deepEqual(phraseDeck(all, sourceOnly).available, [], model.jp)
+    const menu = phraseDeck(all, new Map([...sourceOnly, ...vocabulary]))
     const round = memoryRound('translate', menu, true)
     if (!round.length) continue
     const [q] = round
@@ -280,16 +384,16 @@ test('every starter model needs learned vocabulary and keeps its verified transl
 test('a generated version of another card never bypasses its own learning record', () => {
   const other = sample('宝箱はどこですか')
   const entries = [station, sample('どこ'), sample('宝箱', 'word')]
-  assert.deepEqual(prepareMemory(all, learned(...entries)).available, [])
+  assert.deepEqual(phraseDeck(all, learned(...entries)).available, [])
   // The other model may be installed but outside the current practice pool.
-  assert.deepEqual(prepareMemory(entries, learned(...entries, other), all).available, [])
-  const partial = prepareMemory(all, learned(...entries, sample('公園', 'word')))
+  assert.deepEqual(phraseDeck(entries, learned(...entries, other), all).available, [])
+  const partial = phraseDeck(all, learned(...entries, sample('公園', 'word')))
   for (const kind of directions) {
     const [q] = memoryRound(kind, partial, true)
     assert.equal(q.item.jp, '公園はどこですか')
     assert.ok(!textOptions(q).includes(inJapanese(kind) ? other.jp : other.en))
   }
-  const both = prepareMemory(all, learned(...entries, other))
+  const both = phraseDeck(all, learned(...entries, other))
   assert.deepEqual(
     memoryRound('read', both, true)
       .map((q) => q.source.jp)
@@ -303,32 +407,43 @@ test('all words inside a multi-tile slot must be familiar and its grammar must m
   const words = ['箱', '中', '鍵', 'ある'].map((jp) => sample(jp, 'word'))
   for (const skip of words) {
     const profile = learned(model, ...words.filter((item) => item !== skip))
-    assert.deepEqual(prepareMemory(all, profile).available, [])
+    assert.deepEqual(phraseDeck(all, profile).available, [])
   }
   const profile = learned(model, ...words)
-  const [q] = memoryRound('translate', prepareMemory(all, profile), true)
+  const [q] = memoryRound('translate', phraseDeck(all, profile), true)
   assert.equal(q.item.jp, '箱の中に鍵があります')
   assert.deepEqual(textOptions(q), [model.jp, q.item.jp].sort())
   const changed = structuredClone(model)
   changed.generator!.slots[0][2][0] = '箱[はこ]|と|中[なか]'
-  assert.deepEqual(prepareMemory([changed, ...words], profile).available, [])
+  assert.deepEqual(phraseDeck([changed, ...words], profile).available, [])
   const uncertain = { ...model, jpReadings: undefined }
-  assert.deepEqual(prepareMemory([uncertain, ...words], profile).available, [])
+  assert.deepEqual(phraseDeck([uncertain, ...words], profile).available, [])
+
+  // The separate possessive pattern can extend daily practice, but a check
+  // keeps the original model's tile structure even with both lessons learned.
+  const topic = sample('今日は休みです')
+  const complete = learned(
+    topic,
+    sample('これは母のかばんです'),
+    ...['木曜日', '試験', '日'].map((jp) => sample(jp, 'word')),
+  )
+  const phrases = phraseDeck(all, complete)
+  assert.deepEqual(phrases.pools.read.variations!(topic), [])
 })
 
 test('conjugations reuse the learned verb and the model’s exact form', () => {
   const model = sample('肉は食べません')
   const tomorrow = sample('明日', 'word')
   const swim = sample('泳ぐ', 'word')
-  assert.deepEqual(prepareMemory(all, learned(model, tomorrow)).available, [])
+  assert.deepEqual(phraseDeck(all, learned(model, tomorrow)).available, [])
   const profile = learned(model, tomorrow, swim)
-  const [q] = memoryRound('listen', prepareMemory(all, profile), true)
+  const [q] = memoryRound('listen', phraseDeck(all, profile), true)
   assert.equal(q.item.jp, '明日は泳ぎません')
   assert.equal(q.item.kana, 'あしたはおよぎません')
   assert.equal(q.item.en, 'I won’t swim tomorrow')
   const past = structuredClone(model)
   past.generator!.slots[1][0][0] = '泳[およ]ぎました'
-  assert.deepEqual(prepareMemory([past, tomorrow, swim], profile).available, [])
+  assert.deepEqual(phraseDeck([past, tomorrow, swim], profile).available, [])
 })
 
 test('an all-kana template still needs the exact learned word and a familiar model', () => {
@@ -353,8 +468,8 @@ test('an all-kana template still needs the exact learned word and a familiar mod
   }
   const there = sample('そこ', 'word')
   const pool = [model, there, sample('あそこ', 'word')]
-  assert.deepEqual(prepareMemory(pool, learned(model)).available, [])
-  const [q] = memoryRound('translate', prepareMemory(pool, learned(model, there)), true)
+  assert.deepEqual(phraseDeck(pool, learned(model)).available, [])
+  const [q] = memoryRound('translate', phraseDeck(pool, learned(model, there)), true)
   assert.equal(q.item.jp, 'そこです')
   assert.deepEqual(textOptions(q), [model.jp, q.item.jp].sort())
 })
@@ -366,9 +481,9 @@ test('a known word above the current target or behind a prerequisite cannot ente
   const items = [model, where, guarded, high]
   const profile = learned(...items)
   const easy = preparePractice(items, 'N5')(profile)
-  assert.deepEqual(prepareMemory(easy, profile).available, [])
+  assert.deepEqual(phraseDeck(easy, profile).available, [])
   const eligible = preparePractice(items, 'N3')(profile)
-  const deck = prepareMemory(eligible, profile)
+  const deck = phraseDeck(eligible, profile)
   assert.deepEqual(deck.learned, [model, where, high])
   const [q] = memoryRound('translate', deck, true)
   assert.deepEqual(textOptions(q), [model.jp, '公園はどこですか'].sort())

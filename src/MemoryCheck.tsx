@@ -17,7 +17,7 @@ import {
   ScanText,
   Shuffle,
 } from 'lucide-react'
-import { AudioButton, SpokenChoice, stopPlayback, VoiceContext } from './audio'
+import { AudioButton, pronounce, SpokenChoice, stopPlayback, VoiceContext } from './audio'
 import { shuffled } from './content'
 import { Choice, JapaneseText, LookupHelp, Word } from './Japanese'
 import {
@@ -36,12 +36,27 @@ import type { Result } from './model'
 import type { Save } from './Panels'
 
 const descriptions = {
-  read: 'Read a Japanese phrase',
+  read: 'Choose the English meaning',
   kanji: 'Recognize a single character',
   kana: 'Read hiragana and katakana',
-  translate: 'Read an English phrase',
-  transcribe: 'Match the spoken words',
-  listen: 'Understand a spoken phrase',
+  translate: 'Choose the Japanese text',
+  transcribe: 'Match speech to Japanese',
+  listen: 'Match speech to English',
+}
+const material = { all: 'Both', words: 'Words', phrases: 'Phrases' }
+type Material = keyof typeof material
+
+function reviewCounts(deck: MemoryDeck) {
+  const words = deck.words.pools.read.entries.length
+  const phrases = deck.phrases.pools.read.entries.length
+  return [
+    deck.available.includes('kana') && deck.pools.kana.entries.length + ' kana',
+    deck.available.includes('kanji') && deck.pools.kanji.entries.length + ' kanji',
+    deck.words.available.includes('read') && words + ' words',
+    deck.phrases.available.includes('read') && phrases + (phrases === 1 ? ' phrase' : ' phrases'),
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 const icons = {
   read: BookOpen,
@@ -62,10 +77,7 @@ function ReviewLine({ question: { item } }: { question: MemoryQuestion }) {
           <JapaneseText text={item.en} />
         </p>
       </div>
-      <AudioButton
-        text={item.kind === 'kanji' ? item.kana : item.jp}
-        label={'Play answer: ' + item.jp}
-      />
+      <AudioButton text={pronounce(item)} label={'Play answer: ' + item.jp} />
     </div>
   )
 }
@@ -160,7 +172,12 @@ function Question({
         ) : (
           <>
             {listening ? (
-              <AudioButton large autoPlay text={item.jp} label="Replay phrase" />
+              <AudioButton
+                large
+                autoPlay
+                text={pronounce(item)}
+                label={item.kind === 'word' ? 'Replay word' : 'Replay phrase'}
+              />
             ) : kind === 'translate' ? (
               <h2 className="cue">
                 <JapaneseText text={item.en} />
@@ -185,7 +202,11 @@ function Question({
                   lang={japanese ? 'ja' : 'en'}
                 >
                   {options.map((option) => (
-                    <SpokenChoice key={option.text} text={option.text} locked={listening}>
+                    <SpokenChoice
+                      key={option.text}
+                      text={option.item ? pronounce(option.item) : option.text}
+                      locked={listening}
+                    >
                       <Choice
                         text={option.text}
                         item={option.item}
@@ -227,12 +248,16 @@ export function MemoryCheck({
   const voice = !!useContext(VoiceContext)
   const [round, setRound] = useState<Round>()
   const [error, setError] = useState('')
-  const { available } = deck
+  const [focus, setFocus] = useState<Material>('all')
+  const active = focus === 'all' ? deck : deck[focus]
+  const { available } = active
+  const canFocus = deck.words.available.includes('read') && deck.phrases.available.includes('read')
   function enabled(kind: Selection) {
     return available.some((k) => (kind === 'mixed' || k === kind) && (voice || !spoken(k)))
   }
   function move(next?: Round) {
     stopPlayback()
+    if (!next && !canFocus) setFocus('all')
     setRound(next)
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
@@ -241,7 +266,7 @@ export function MemoryCheck({
       ? repeat
           .filter((q) => voice || !spoken(q.kind))
           .map((q) => ({ ...q, options: shuffled(q.options) }))
-      : memoryRound(selection, deck, voice, round?.questions)
+      : memoryRound(selection, active, voice, round?.questions)
     if (!questions.length) {
       setError('No matching questions are available in this mode.')
       return
@@ -257,7 +282,7 @@ export function MemoryCheck({
         ? 'Learn two different sounds'
         : kind === 'kanji'
           ? 'Learn two different meanings'
-          : 'Practice phrases and grammar'
+          : 'Practice words or phrases'
     return (
       <button
         key={kind}
@@ -292,12 +317,14 @@ export function MemoryCheck({
             </div>
             <p>
               {enabled('mixed')
-                ? 'Review familiar material in up to six questions.'
-                : 'Each check needs two familiar answers.'}
+                ? 'Review up to six cards per round.'
+                : 'Each check needs two distinct answers.'}
             </p>
+            {enabled('mixed') && <small>{reviewCounts(deck)}</small>}
             {available.length < kinds.length && (
               <small>
-                An entry is familiar at 80% in Reading. For a grammar card, 80% in Grammar also counts.
+                Answer correctly without help and keep a Reading score of at least 50%. For grammar
+                cards, a Grammar score also counts.
               </small>
             )}
           </div>
@@ -312,11 +339,35 @@ export function MemoryCheck({
           )}
         </div>
         <section>
-          <h2>Reading and translation</h2>
-          <div className="checkGrid">{kinds.filter((k) => !spoken(k)).map(checkButton)}</div>
+          <h2>Characters</h2>
+          <div className="checkGrid">
+            {checkButton('kana')}
+            {checkButton('kanji')}
+          </div>
         </section>
         <section>
-          <h2>Listening</h2>
+          <div className="filterRow">
+            <h2>Translation and listening</h2>
+            {canFocus && (
+              <div className="toggles" role="group" aria-label="Translation and listening material">
+                {(Object.keys(material) as Material[]).map((key) => (
+                  <button
+                    key={key}
+                    className={focus === key ? 'active' : ''}
+                    aria-pressed={focus === key}
+                    disabled={busy}
+                    onClick={() => setFocus(key)}
+                  >
+                    {material[key]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="checkGrid">
+            {checkButton('read')}
+            {checkButton('translate')}
+          </div>
           {!voice && (
             <p className="voiceNote">
               {state.mode === 'Silent'
@@ -425,7 +476,7 @@ export function MemoryCheck({
         </button>
       </div>
       {!enabled(selection) && (selection === 'mixed' || !available.includes(selection)) && (
-        <p className="voiceNote">Keep practicing to get two familiar answers for another round.</p>
+        <p className="voiceNote">Practice two distinct answers to unlock another round.</p>
       )}
       {error && <p role="alert">{error}</p>}
     </main>

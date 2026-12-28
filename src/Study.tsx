@@ -32,7 +32,7 @@ import {
   type Activity,
   type UsageExample,
 } from './model'
-import { AudioButton, LineAudio, SpokenChoice } from './audio'
+import { AudioButton, LineAudio, pronounce, SpokenChoice } from './audio'
 import { Choice, JapaneseText, LookupHelp, Word } from './Japanese'
 import { type State } from './store'
 
@@ -127,7 +127,6 @@ function Examples({ item, state, single = false }: { item: Item; state: State; s
     </div>
   )
 }
-const pronounce = (item: Item) => (item.kind === 'kanji' || item.kind === 'word' ? item.kana : item.jp)
 function Dialogue({
   line,
   state,

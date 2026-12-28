@@ -1,10 +1,20 @@
-import type { Generator } from './generation'
-import { familiar, identity, readingParts, type Item, type Profile } from './model'
+import { combinations, phraseAt, variation, type Generator } from './generation'
+import {
+  choiceKey,
+  familiar,
+  identity,
+  isFamiliar,
+  readingParts,
+  type Activity,
+  type Item,
+  type LibraryItem,
+  type Profile,
+} from './model'
 import { verbForms } from './n5/drills'
 import { japanese } from './n5/text'
 
-// Only particles and endings in the same position in a learned model can
-// stand on their own. Fixed vocabulary needs a learned word just like a slot.
+// Particles and endings must match the learned model. Fixed vocabulary
+// needs a learned word just like a slot.
 const grammar = new Set(
   'は が を に の と で へ か も ね よ や から まで です ですか だ じゃない でした ではありません ではありませんでした じゃなかった でしょう こと なあ のですか という すぎます しか だけ んです'.split(
     ' ',
@@ -56,6 +66,16 @@ function modelTiles(item: Item) {
   return index === readings.length ? tiles : undefined
 }
 
+function wordKey(tile: string) {
+  const word = verbForms.get(tile)?.word ?? dictionary.get(tile) ?? tile
+  try {
+    return identity({ kind: 'word', ...japanese(word) })
+  } catch {
+    // A partial reading across tile boundaries cannot identify a word.
+    return undefined
+  }
+}
+
 // A slot may contain several tiles. Only accept an unambiguous alignment to
 // the original model, including any particles inside the paired fragments.
 function slotWidths(g: Generator, space: number) {
@@ -69,6 +89,7 @@ export function learnedGenerator(
   item: Item,
   profile: Profile,
   words: ReadonlySet<string>,
+  canLinkNouns = false,
 ): Generator | undefined {
   const g = item.generator
   if (!g || item.kind !== 'construction' || !item.pattern) return
@@ -84,14 +105,8 @@ export function learnedGenerator(
     const verb = verbForms.get(tile)
     if (verb?.form !== verbForms.get(original)?.form) return false
     if (!verb && tile !== original && (dictionary.has(original) || dictionary.has(tile))) return false
-    const word = verb?.word ?? dictionary.get(tile) ?? tile
-    try {
-      return words.has(identity({ kind: 'word', ...japanese(word) }))
-    } catch {
-      // Some packs annotate a compound across two tiles. A partial reading
-      // cannot prove that either tile is a familiar word.
-      return false
-    }
+    const key = wordKey(tile)
+    return key !== undefined && words.has(key)
   }
   const slots: Generator['slots'] = []
   let index = 0
@@ -100,6 +115,18 @@ export function learnedGenerator(
       const slot = Number(tile[1])
       slots[slot] = g.slots[slot].filter(([jp]) => {
         const parts = jp.split('|')
+        // A single noun can expand to N の N only after the learner knows
+        // that separate pattern. Both nouns still need exact word records.
+        if (canLinkNouns && widths[slot] === 1 && parts.length === 3 && parts[1] === 'の') {
+          const original = model[index]
+          return (
+            !grammar.has(original) &&
+            !verbForms.has(original) &&
+            !dictionary.has(original) &&
+            known(parts[0], original) &&
+            known(parts[2], original)
+          )
+        }
         return parts.length === widths[slot] && parts.every((t, i) => known(t, model[index + i]))
       })
       if (!slots[slot].length) return
@@ -110,4 +137,80 @@ export function learnedGenerator(
     }
   }
   return { ...g, slots }
+}
+
+// Only eligible words can supply a new sentence. Check the full catalog for
+// collisions so a template can't bypass another card's level or prerequisites.
+export function learnedVariations(
+  items: LibraryItem[],
+  profile: Profile,
+  catalog: LibraryItem[],
+  mode: 'daily' | 'memory',
+) {
+  const words = new Set<string>()
+  for (const item of items) {
+    if (item.kind !== 'word') continue
+    const key = item.key ?? identity(item)
+    const entry = profile.get(key)
+    if (entry && isFamiliar(entry)) words.add(key)
+  }
+  const authored = new Set<string>()
+  for (const item of catalog) {
+    if (item.kind === 'phrase' || item.kind === 'construction') authored.add(choiceKey(item.jp))
+  }
+  // Memory checks keep the exact grammar of one model. Daily practice can
+  // combine it with the taught possessive の, distinct from nominalizing の.
+  const nounLink = 'N の N · possession'
+  const canLinkNouns =
+    mode === 'daily' &&
+    familiar(profile, { pattern: nounLink }) &&
+    items.some(
+      ({ kind, jp, kana, pattern }) =>
+        kind === 'construction' && pattern === nounLink && familiar(profile, { kind, jp, kana }),
+    )
+  return (source: Item) => {
+    const g = learnedGenerator(source, profile, words, canLinkNouns)
+    if (!g) return []
+    const result: Item[] = []
+    const count = combinations(g)
+    for (let i = 0; i < count; i++) {
+      const phrase = phraseAt(g, i)
+      if (!authored.has(choiceKey(phrase.jp))) result.push(variation(source, phrase))
+    }
+    return result
+  }
+}
+
+export function isNewWording(source: Item) {
+  const examples = [source.example, ...(source.examples ?? []).map((e) => e.example)].map(choiceKey)
+  return (sentence: Item) => !examples.includes(choiceKey(sentence.jp))
+}
+
+// A grammar lesson can occur earlier in a pack than its individual words.
+// Teach those words first, including after importing older progress files.
+// Unmatched tiles stay part of the original lesson, never a permanent lock.
+export function dailyActivity(
+  activity: Activity,
+  items: LibraryItem[],
+  profile: Profile,
+  catalog = items,
+): Activity {
+  const { item, skill, teach, exercise } = activity
+  if (item.kind !== 'construction' || exercise || (!teach && skill !== 'Grammar')) return activity
+  const { kind, jp, kana } = item
+  if (!familiar(profile, { kind, jp, kana })) {
+    for (const tile of modelTiles(item) ?? []) {
+      if (grammar.has(tile)) continue
+      const key = wordKey(tile)
+      if (!key || profile.get(key)?.skills.Reading) continue
+      const word = items.find((i) => (i.key ?? identity(i)) === key)
+      if (word) return { item: word, skill: 'Reading', teach: true }
+    }
+    return activity
+  }
+  if (teach || !item.generator) return activity
+  const variations = learnedVariations(items, profile, catalog, 'daily')
+  const choices = variations(item).filter(isNewWording(item))
+  if (!choices.length) return activity
+  return { ...activity, sentence: choices[Math.floor(Math.random() * choices.length)] }
 }

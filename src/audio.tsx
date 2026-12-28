@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Volume2, Square, Play } from 'lucide-react'
-import { hasJapanese, type Turn } from './model'
+import { hasJapanese, type Item, type Turn } from './model'
+
+// Isolated words and characters can have several readings. Use the one on the card.
+export const pronounce = (item: Item) =>
+  item.kind === 'kanji' || item.kind === 'word' ? item.kana : item.jp
+
 const synth = window.speechSynthesis
 function voices() {
   if (!synth || typeof SpeechSynthesisUtterance === 'undefined') return []

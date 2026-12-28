@@ -1,17 +1,17 @@
 import { toHiragana } from 'wanakana'
 import { distinctMeaning, shuffled } from './content'
-import { combinations, phraseAt, variation } from './generation'
-import { learnedGenerator } from './memoryPhrases'
+import { isNewWording, learnedVariations } from './memoryPhrases'
 import {
   choiceKey,
   due,
   identity,
-  isFamiliar,
   quizSize,
   type Item,
   type LibraryItem,
   type Profile,
   type Skill,
+  type Stat,
+  type Summary,
 } from './model'
 
 export const checks = {
@@ -19,7 +19,7 @@ export const checks = {
   kanji: { name: 'Kanji meaning', prompt: 'What does this kanji mean?', skill: 'Reading' },
   kana: { name: 'Kana to romaji', prompt: 'Choose the romaji', skill: 'Reading' },
   translate: { name: 'English to Japanese', prompt: 'Choose the Japanese translation', skill: 'Recall' },
-  transcribe: { name: 'Audio to Japanese', prompt: 'Which phrase did you hear?', skill: 'Listening' },
+  transcribe: { name: 'Audio to Japanese', prompt: 'What did you hear?', skill: 'Listening' },
   listen: { name: 'Audio to English', prompt: 'Choose the English meaning', skill: 'Listening' },
 } as const
 export type Check = keyof typeof checks
@@ -57,10 +57,12 @@ const kanaKey = (text: string) =>
 // use the same test, including ambiguous readings and alternate translations.
 function acceptChoice(item: Item) {
   const meaning = item.kind === 'kana' ? kanaKey : item.kind === 'kanji' ? choiceKey : english
-  const valid = item.kind === 'kanji' ? distinctMeaning(item) : undefined
+  const valid = item.kind === 'kanji' || item.kind === 'word' ? distinctMeaning(item) : undefined
   const meanings = new Set([meaning(item.en)])
   const spellings = new Set(forms(item))
   return (candidate: Item) => {
+    // A lone word among sentences (or vice versa) would give away the answer.
+    if ((item.kind === 'word') !== (candidate.kind === 'word')) return false
     const key = meaning(candidate.en)
     if (!key || meanings.has(key) || (valid && !valid(candidate))) return false
     const keys = forms(candidate)
@@ -76,8 +78,7 @@ const entryKey = (item: LibraryItem) => item.key ?? identity(item)
 
 function memoryQuestion(kind: Check, source: LibraryItem, pool: Pool, vary: boolean): MemoryQuestion {
   const variants = shuffled(pool.variations?.(source) ?? [])
-  const examples = [source.example, ...(source.examples ?? []).map((e) => e.example)].map(choiceKey)
-  const item = vary ? (variants.find((v) => !examples.includes(choiceKey(v.jp))) ?? source) : source
+  const item = vary ? (variants.find(isNewWording(source)) ?? source) : source
   const japanese = inJapanese(kind)
   const size = item.optionCount ?? quizSize
   const choices = [item]
@@ -110,60 +111,63 @@ function pick(items: LibraryItem[], profile: Profile, skill: Skill) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
-// Start with the same resolved, target- and prerequisite-eligible entries as
-// daily practice. Shared patterns, themes and domains never unlock a card.
+// One unaided success is enough to start reviewing a card. A miss can drop
+// the estimate below half. Prerequisites and new combinations still need 80%.
+function reviewable(entry: Summary) {
+  const ready = (s?: Stat) => !!s && s.independent > 0 && s.score >= 0.5
+  return ready(entry.skills.Reading) || (entry.kind === 'construction' && ready(entry.skills.Grammar))
+}
+
+function playable(pool: Pool) {
+  return pool.entries.some((source) => {
+    const accept = acceptChoice(source)
+    return pool.entries.some(accept) || pool.variations?.(source).some(accept)
+  })
+}
+
+// Use the same resolved, target- and prerequisite-eligible entries as daily
+// practice. Shared patterns, themes and domains never unlock a card.
 export function prepareMemory(items: LibraryItem[], profile: Profile, catalog = items) {
   const learned: LibraryItem[] = []
-  const words = new Set<string>()
   const kana: Pool = { entries: [] }
   const kanji: Pool = { entries: [] }
-  const authored = new Set<string>()
+  const words: Pool = { entries: [] }
+  const variations = learnedVariations(items, profile, catalog, 'memory')
   const phrases: Pool = { entries: [], variations }
-  const isPhrase = (i: Item) => i.kind === 'phrase' || i.kind === 'construction'
-  // The full catalog is only used to block generated duplicates, including
-  // cards above the target or waiting for their prerequisites.
-  for (const item of catalog) if (isPhrase(item)) authored.add(choiceKey(item.jp))
   for (const item of items) {
-    const key = entryKey(item)
-    const entry = profile.get(key)
-    if (!entry || !isFamiliar(entry)) continue
+    const entry = profile.get(entryKey(item))
+    if (!entry || !reviewable(entry)) continue
     learned.push(item)
-    if (item.kind === 'word') words.add(key)
     if (item.kind === 'kana' && /^[ぁ-ゖァ-ヺ]+$/u.test(item.jp) && romaji.test(item.en))
       kana.entries.push(item)
     if (item.kind === 'kanji' && /^\p{Script=Han}$/u.test(item.jp)) kanji.entries.push(item)
-    if (isPhrase(item) && /[a-z]/i.test(item.en)) phrases.entries.push(item)
+    if (!/[a-z]/i.test(item.en)) continue
+    if (item.kind === 'word') words.entries.push(item)
+    if (item.kind === 'phrase' || item.kind === 'construction') phrases.entries.push(item)
   }
-  // Expand only a selected model's verified slots. An existing card such as
-  // 宝箱はどこですか must qualify on its own, even if a template can recreate it.
-  function variations(source: LibraryItem) {
-    const g = learnedGenerator(source, profile, words)
-    if (!g) return []
-    const result: Item[] = []
-    const count = combinations(g)
-    for (let i = 0; i < count; i++) {
-      const phrase = phraseAt(g, i)
-      if (!authored.has(choiceKey(phrase.jp))) result.push(variation(source, phrase))
-    }
-    return result
+  const ready = new Set([kana, kanji, words, phrases].filter(playable))
+  // Only mix groups which can supply their own answer choices.
+  const groups = [words, phrases].filter((pool) => ready.has(pool))
+  const both = { entries: groups.flatMap((pool) => pool.entries), variations }
+  if (groups.length) ready.add(both)
+  function withTranslations(text: Pool) {
+    const pools = { kana, kanji, read: text, translate: text, listen: text, transcribe: text }
+    const available = kinds.filter((k) => ready.has(pools[k]))
+    return { pools, profile, available, learned }
   }
-  const pools = { kana, kanji, read: phrases, translate: phrases, listen: phrases, transcribe: phrases }
-  function playable(pool: Pool) {
-    return pool.entries.some((source) => {
-      const accept = acceptChoice(source)
-      return pool.entries.some(accept) || pool.variations?.(source).some(accept)
-    })
+  return {
+    ...withTranslations(both),
+    words: withTranslations(words),
+    phrases: withTranslations(phrases),
   }
-  const ready = new Set([kana, kanji, phrases].filter(playable))
-  const available = kinds.filter((k) => ready.has(pools[k]))
-  return { pools, profile, available, learned }
 }
 
 export type MemoryDeck = ReturnType<typeof prepareMemory>
+type ReviewSet = Pick<MemoryDeck, 'pools' | 'profile' | 'available'>
 
 export function memoryRound(
   selection: Selection,
-  { pools, profile, available }: MemoryDeck,
+  { pools, profile, available }: ReviewSet,
   voice: boolean,
   last: MemoryQuestion[] = [],
 ) {
@@ -175,12 +179,19 @@ export function memoryRound(
   const patterns = new Set<string>()
   const round: MemoryQuestion[] = []
   let katakana = Math.random() < 0.5
+  let preferWord = Math.random() < 0.5
+  let varyPhrase = true
   for (const kind of order) {
     const pool = pools[kind]
+    const translation = kind !== 'kana' && kind !== 'kanji'
     let remaining = pool.entries.filter((i) => !used.has(choiceKey(i.jp)))
     while (remaining.length) {
       const unseen = remaining.filter((i) => !previous.has(entryKey(i)))
       let candidates = unseen.length ? unseen : remaining
+      if (translation) {
+        const preferred = candidates.filter((i) => (i.kind === 'word') === preferWord)
+        if (preferred.length) candidates = preferred
+      }
       const distinct = candidates.filter((i) => !i.pattern || !patterns.has(i.pattern))
       if (distinct.length) candidates = distinct
       if (kind === 'kana') {
@@ -188,7 +199,7 @@ export function memoryRound(
         if (script.length) candidates = script
       }
       const source = pick(candidates, profile, checks[kind].skill)
-      let question = memoryQuestion(kind, source, pool, round.length % 2 === 0)
+      let question = memoryQuestion(kind, source, pool, varyPhrase)
       if (
         question.item !== source &&
         (used.has(choiceKey(question.item.jp)) || question.options.length < 2)
@@ -199,6 +210,10 @@ export function memoryRound(
         continue
       }
       if (kind === 'kana') katakana = !katakana
+      if (translation) {
+        preferWord = source.kind !== 'word'
+        if (source.kind !== 'word') varyPhrase = !varyPhrase
+      }
       if (source.pattern) patterns.add(source.pattern)
       used.add(choiceKey(source.jp))
       used.add(choiceKey(question.item.jp))
